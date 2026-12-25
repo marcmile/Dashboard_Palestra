@@ -129,25 +129,42 @@ function normalizeKey_(str) {
     .replace(/[^a-z0-9]/g, '');
 }
 
+let _SS_CACHE = null;
+let _SHEETS_MAP_CACHE = null;
+
 function getSpreadsheet_() {
-  return SpreadsheetApp.getActiveSpreadsheet();
+  if (!_SS_CACHE) _SS_CACHE = SpreadsheetApp.getActiveSpreadsheet();
+  return _SS_CACHE;
 }
 
 function getSheetFlex_(aliasKey, createIfMissing) {
   const ss = getSpreadsheet_();
-  const aliases = SHEET_ALIASES[aliasKey] || [aliasKey];
-  const sheets = ss.getSheets();
-  const normAliases = aliases.map(normalizeKey_);
-
-  for (let i = 0; i < sheets.length; i++) {
-    if (normAliases.indexOf(normalizeKey_(sheets[i].getName())) !== -1) {
-      return sheets[i];
+  if (!_SHEETS_MAP_CACHE) {
+    _SHEETS_MAP_CACHE = {};
+    const sheets = ss.getSheets();
+    for (let i = 0; i < sheets.length; i++) {
+      _SHEETS_MAP_CACHE[normalizeKey_(sheets[i].getName())] = sheets[i];
     }
   }
+  const aliases = SHEET_ALIASES[aliasKey] || [aliasKey];
+  for (let i = 0; i < aliases.length; i++) {
+    const key = normalizeKey_(aliases[i]);
+    if (_SHEETS_MAP_CACHE[key]) return _SHEETS_MAP_CACHE[key];
+  }
   if (createIfMissing) {
-    return ss.insertSheet(aliases[0]);
+    const sh = ss.insertSheet(aliases[0]);
+    _SHEETS_MAP_CACHE[normalizeKey_(aliases[0])] = sh;
+    return sh;
   }
   return null;
+}
+
+function formatIsoDate_(d) {
+  if (!d) return '';
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  return y + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
 }
 
 function clearDashboardCache() {
@@ -257,11 +274,6 @@ function parseDateSafe_(raw) {
     return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
   }
   return null;
-}
-
-function formatIsoDate_(d) {
-  if (!d) return '';
-  return Utilities.formatDate(d, DASH_CONFIG.TIMEZONE, 'yyyy-MM-dd');
 }
 
 function daysBetweenInclusive_(d0, d1) {
