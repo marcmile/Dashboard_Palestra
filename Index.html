@@ -1,0 +1,1987 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Economico-Finanziaria Reborn</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #eff6ff;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --purple: #7c3aed;
+      --radius: 14px;
+      --shadow: 0 1px 3px rgba(15,23,42,.06), 0 1px 2px rgba(15,23,42,.04);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* HEADER */
+    .topbar {
+      background: #0f172a;
+      color: #fff;
+      padding: 14px 22px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 2px 10px rgba(0,0,0,.15);
+    }
+    .topbar-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #10b981);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 17px; color: #fff; flex-shrink: 0;
+    }
+    .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+    .brand small { color: #94a3b8; font-size: 11.5px; display: block; }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 13px; border-radius: 9px; border: 1px solid transparent;
+      font-family: inherit; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all .15s ease; white-space: nowrap;
+    }
+    .btn:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #047857; }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); border-color: #fecaca; }
+    .btn-danger:hover:not(:disabled) { background: #fee2e2; }
+    .btn-ghost { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+    .btn-dark-ghost { background: rgba(255,255,255,.1); color: #f8fafc; border-color: rgba(255,255,255,.18); }
+    .btn-dark-ghost:hover:not(:disabled) { background: rgba(255,255,255,.18); }
+    .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 7px; }
+
+    /* NAV TABS */
+    .navwrap {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 66px; z-index: 30;
+    }
+    .navtabs {
+      max-width: 1440px; margin: 0 auto;
+      display: flex; gap: 2px; overflow-x: auto; padding: 0 18px;
+      scrollbar-width: none;
+    }
+    .navtabs::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      background: none; border: none; border-bottom: 3px solid transparent;
+      padding: 13px 16px; font-family: inherit; font-size: 13px; font-weight: 600;
+      color: var(--muted); cursor: pointer; white-space: nowrap; transition: all .15s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    /* MAIN CONTAINER */
+    .container { max-width: 1440px; margin: 0 auto; padding: 20px 18px 60px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; animation: fadeIn .18s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* CARDS & GRIDS */
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 10px; margin-bottom: 14px;
+    }
+    .card-title { font-size: 14.5px; font-weight: 700; color: var(--text); }
+    .card-sub { font-size: 12px; color: var(--muted); }
+    .grid { display: grid; gap: 16px; }
+    .grid-kpi { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 16px; }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-2-1 { grid-template-columns: 2fr 1fr; }
+    @media (max-width: 1024px) {
+      .grid-2, .grid-3, .grid-2-1 { grid-template-columns: 1fr; }
+      .navwrap { top: 0; position: static; }
+    }
+
+    /* KPI CARDS */
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 15px 17px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .kpi-label { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .kpi-val { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+    .kpi-meta { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* BADGES & ALERTS */
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px;
+      border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .badge-green { background: var(--success-soft); color: var(--success); }
+    .badge-red { background: var(--danger-soft); color: var(--danger); }
+    .badge-amber { background: var(--warning-soft); color: var(--warning); }
+    .badge-blue { background: var(--primary-soft); color: var(--primary); }
+    .badge-gray { background: #f1f5f9; color: #475569; }
+
+    .alerts-stack { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    .alert {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 11px 14px; border-radius: 10px; font-size: 12.5px; border: 1px solid transparent;
+    }
+    .alert-danger { background: var(--danger-soft); border-color: #fecaca; color: #991b1b; }
+    .alert-warning { background: var(--warning-soft); border-color: #fde68a; color: #92400e; }
+    .alert-info { background: var(--primary-soft); border-color: #bfdbfe; color: #1e3a8a; }
+    .alert strong { font-weight: 700; }
+
+    /* TABLES */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid #eef2f6; text-align: left; }
+    th {
+      background: var(--surface-2); font-size: 11px; font-weight: 700;
+      color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap;
+      position: sticky; top: 0;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #f8fafc; }
+    tr.row-total td {
+      background: #f1f5f9; font-weight: 700; border-top: 2px solid #cbd5e1; color: var(--text);
+    }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+    .text-green { color: var(--success); }
+    .text-red { color: var(--danger); }
+    .text-amber { color: var(--warning); }
+    .text-muted { color: var(--muted); }
+
+    /* CHARTS */
+    .chart-box { position: relative; height: 295px; width: 100%; }
+    .chart-box-sm { position: relative; height: 245px; width: 100%; }
+
+    /* CONTROLS & FORMS */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11.5px; font-weight: 600; color: #334155; }
+    input, select, textarea {
+      font-family: inherit; font-size: 13px; padding: 7px 10px;
+      border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--text);
+      outline: none; transition: border-color .15s;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(29,78,216,.1); }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .form-grid .full { grid-column: 1 / -1; }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    .seg {
+      display: inline-flex; background: #e2e8f0; border-radius: 9px; padding: 3px; gap: 2px;
+    }
+    .seg button {
+      border: none; background: transparent; padding: 5px 11px; border-radius: 7px;
+      font-family: inherit; font-size: 12px; font-weight: 600; color: #475569; cursor: pointer;
+    }
+    .seg button.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+    /* SLIDER CARD */
+    .driver-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .driver-box {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
+    }
+    .driver-box label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+    .driver-box input[type="range"] { width: 100%; padding: 0; border: none; accent-color: var(--primary); box-shadow: none; }
+
+    /* PROJECT CARDS */
+    .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; margin-top: 16px; }
+    @media (max-width: 480px) { .proj-grid { grid-template-columns: 1fr; } }
+    .proj-card { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; padding: 16px; box-shadow: var(--shadow); }
+    .proj-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+    .proj-stat { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+    .proj-stat small { font-size: 10.5px; color: var(--muted); display: block; font-weight: 600; text-transform: uppercase; }
+    .proj-stat strong { font-size: 14px; font-weight: 700; }
+
+    /* DROPZONE */
+    .dropzone {
+      border: 2px dashed #94a3b8; border-radius: 12px; padding: 28px 18px;
+      text-align: center; background: var(--surface-2); cursor: pointer; transition: all .15s;
+    }
+    .dropzone.drag { border-color: var(--primary); background: var(--primary-soft); }
+
+    /* HEATMAP */
+    .hm-cell { font-weight: 600; text-align: right; }
+
+    /* MODALS */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,.55);
+      display: none; align-items: center; justify-content: center; z-index: 90; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 16px; max-width: 600px; width: 100%;
+      max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 50px rgba(0,0,0,.25);
+    }
+    .modal-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-head h3 { font-size: 16px; font-weight: 700; }
+    .modal-close { background: none; border: none; font-size: 22px; color: var(--muted); cursor: pointer; line-height: 1; }
+    .modal-body { padding: 18px 20px; }
+    .modal-foot {
+      padding: 14px 20px; border-top: 1px solid var(--border);
+      display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); border-radius: 0 0 16px 16px;
+    }
+
+    /* LOADING & TOAST */
+    .loader {
+      position: fixed; inset: 0; background: rgba(248,250,252,.82);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 120; gap: 12px; backdrop-filter: blur(2px);
+    }
+    .loader.show { display: flex; }
+    .spinner {
+      width: 38px; height: 38px; border: 4px solid #cbd5e1; border-top-color: var(--primary);
+      border-radius: 50%; animation: spin .75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 150; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 10px;
+      font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.22); max-width: 380px;
+    }
+    .toast.success { background: #065f46; }
+    .toast.error { background: #991b1b; }
+    .spacer-top { margin-top: 16px; }
+    .pill-month { display:inline-block; padding:2px 6px; border-radius:5px; font-size:10.5px; font-weight:600; background:#eff6ff; color:#1d4ed8; margin:1px; }
+    .pill-month-off { background:#f1f5f9; color:#94a3b8; }
+  </style>
+</head>
+<body>
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">€</div>
+        <div>
+          <h1>Dashboard Economico-Finanziaria Palestra</h1>
+          <small id="metaLine">Connessione al foglio Google in corso...</small>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn btn-dark-ghost" onclick="openCsvModal()">⬆ Importa CSV</button>
+        <button class="btn btn-dark-ghost" onclick="syncFromSheets()">↻ Sincronizza Fogli</button>
+        <button class="btn btn-dark-ghost" onclick="openSettingsModal()">⚙ Parametri</button>
+        <button class="btn btn-success" onclick="openMovementModal()">+ Movimento Cassa</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TABS -->
+  <nav class="navwrap">
+    <div class="navtabs">
+      <button class="tab-btn active" data-tab="panoramica" onclick="switchTab('panoramica')">Panoramica & KPI</button>
+      <button class="tab-btn" data-tab="ricavi" onclick="switchTab('ricavi')">Ricavi & Storico</button>
+      <button class="tab-btn" data-tab="cassa" onclick="switchTab('cassa')">Cassa & Movimenti</button>
+      <button class="tab-btn" data-tab="ricorrenti" onclick="switchTab('ricorrenti')">Costi Ricorrenti</button>
+      <button class="tab-btn" data-tab="progetti" onclick="switchTab('progetti')">Progetti (P&L)</button>
+      <button class="tab-btn" data-tab="budget" onclick="switchTab('budget')">Budget Anno Successivo</button>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="container">
+
+    <!-- ================= TAB 1: PANORAMICA ================= -->
+    <section id="tab-panoramica" class="tab-pane active">
+      <div id="alertsBanner" class="alerts-stack"></div>
+      <div id="kpiGrid" class="grid grid-kpi"></div>
+
+      <div class="grid grid-2-1">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Andamento Mensile: Entrate vs Uscite & Cassa Netta</div>
+              <div class="card-sub">Confronto mensile con indicatore Surplus / Deficit</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="ovYearSelect" onchange="renderOverviewCharts()"></select>
+              <div class="seg">
+                <button id="ovModeCassa" class="active" onclick="setOverviewMode('cassa')">Cassa</button>
+                <button id="ovModePrev" onclick="setOverviewMode('prev')">Budget/Prev.</button>
+              </div>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="chartOverviewMonthly"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Contratti Attivi in Scadenza</div>
+              <div class="card-sub" id="expirySub">Valore contratti attivi non terminati</div>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="chartExpiry"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid grid-2 spacer-top">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Storico Annuale Ricavi (DAL vs Competenza Pro-Rata)</div>
+              <div class="card-sub">Evoluzione 2018–2027 dall'export del gestionale</div>
+            </div>
+          </div>
+          <div class="chart-box-sm"><canvas id="chartOverviewYearly"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Portafoglio Contratti Attivi per Categoria</div>
+              <div class="card-sub">Distribuzione del valore contrattualizzato attivo</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="tblActiveCat"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: RICAVI & STORICO ================= -->
+    <section id="tab-ricavi" class="tab-pane">
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Confronto Ricavi Mese per Mese (2025 vs 2026 vs 2027)</div>
+              <div class="card-sub">Commuta tra vista cassa (data DAL) e competenza (pro-rata DAL–AL)</div>
+            </div>
+            <div class="seg">
+              <button id="revMetricDal" class="active" onclick="setRevMetric('dal')">DAL (Cassa)</button>
+              <button id="revMetricComp" onclick="setRevMetric('comp')">Competenza</button>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="chartRevCompare"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Clienti Unici & Ticket Medio Storico</div>
+              <div class="card-sub">Andamento base clienti e scontrino medio positivo</div>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="chartClientsTicket"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid grid-2 spacer-top">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Ricavi per Categoria Abbonamento (2022–2026)</div>
+              <div class="card-sub">Quote e variazione % rispetto all'anno precedente</div>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="tblCategories"></table></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Top 12 Abbonamenti per Fatturato</div>
+              <div class="card-sub">Classifica ordinata per ricavi DAL</div>
+            </div>
+            <select id="topAbbYearSelect" onchange="renderTopAbbonamenti()"></select>
+          </div>
+          <div class="table-wrap"><table id="tblTopAbb"></table></div>
+        </div>
+      </div>
+
+      <div class="card spacer-top">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Riepilogo Storico Anno per Anno</div>
+            <div class="card-sub">Ricavi DAL, Competenza pro-rata, variazione YoY, contratti e ticket medio</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="tblYearlySummary"></table></div>
+      </div>
+
+      <div class="card spacer-top">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Matrice Stagionalità Mese × Anno</div>
+            <div class="card-sub">Include la quota media % (2022–2025) usata per il Budget</div>
+          </div>
+          <div class="seg">
+            <button id="hmDalBtn" class="active" onclick="setHeatmapMode('dal')">DAL</button>
+            <button id="hmCompBtn" onclick="setHeatmapMode('comp')">Competenza</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="tblHeatmap"></table></div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: CASSA & MOVIMENTI ================= -->
+    <section id="tab-cassa" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Analisi Mensile Cassa: Positivo / Negativo & Liquidità Cumulata</div>
+            <div class="card-sub">Verifica mese per mese il saldo di cassa vs la soglia minima configurata</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="cashYearSelect" onchange="renderCashTab()"></select>
+            <button class="btn btn-ghost btn-sm" onclick="openGenRecurringModal()">⚡ Genera Scadenze Ricorrenti</button>
+            <button class="btn btn-success btn-sm" onclick="openMovementModal()">+ Nuovo Movimento</button>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chartCashFlow"></canvas></div>
+        <div class="table-wrap spacer-top"><table id="tblCashMonthly"></table></div>
+      </div>
+
+      <div class="card spacer-top">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Registro Movimenti di Cassa (Sincronizzato con "Movimenti Cassa")</div>
+            <div class="card-sub">Ogni inserimento, modifica o eliminazione aggiorna automaticamente Google Sheets e i progetti collegati</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openMovementModal()">+ Aggiungi Movimento</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="movSearch" placeholder="Cerca descrizione, controparte, categoria..." oninput="renderMovementsTable()" style="min-width:240px;" />
+          <select id="movFilterYear" onchange="renderMovementsTable()"></select>
+          <select id="movFilterMonth" onchange="renderMovementsTable()">
+            <option value="">Tutti i mesi</option>
+          </select>
+          <select id="movFilterType" onchange="renderMovementsTable()">
+            <option value="">Entrate & Uscite</option>
+            <option value="Entrata">Solo Entrate</option>
+            <option value="Uscita">Solo Uscite</option>
+          </select>
+          <select id="movFilterProj" onchange="renderMovementsTable()">
+            <option value="">Tutti i progetti</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table id="tblMovements"></table></div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: COSTI RICORRENTI ================= -->
+    <section id="tab-ricorrenti" class="tab-pane">
+      <div id="recKpiGrid" class="grid grid-kpi"></div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Calendario Mensile Costi Ricorrenti Attivi</div>
+            <div class="card-sub">Impatto effettivo di cassa mese per mese in base a frequenza e mese di inizio</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-ghost btn-sm" onclick="openGenRecurringModal()">⚡ Genera in Movimenti Cassa</button>
+            <button class="btn btn-primary btn-sm" onclick="openRecurringModal()">+ Nuovo Costo Ricorrente</button>
+          </div>
+        </div>
+        <div class="chart-box-sm"><canvas id="chartRecurring"></canvas></div>
+      </div>
+
+      <div class="card spacer-top">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Elenco Voci Ricorrenti (Sincronizzato con "Costi Ricorrenti")</div>
+            <div class="card-sub">Affitto, utenze, compensi staff/coach, software, assicurazioni, commercialista, ecc.</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openRecurringModal()">+ Aggiungi Voce</button>
+        </div>
+        <div class="table-wrap"><table id="tblRecurring"></table></div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: PROGETTI ================= -->
+    <section id="tab-progetti" class="tab-pane">
+      <div id="projKpiGrid" class="grid grid-kpi"></div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Confronto Budget vs Reale per Progetto</div>
+            <div class="card-sub">Entrate, uscite e saldo netto (Positivo / Negativo) di ogni iniziativa o evento</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openProjectModal()">+ Nuovo Progetto</button>
+        </div>
+        <div class="chart-box-sm"><canvas id="chartProjects"></canvas></div>
+      </div>
+      <div id="projectsCards" class="proj-grid"></div>
+    </section>
+
+    <!-- ================= TAB 6: BUDGET ANNO SUCCESSIVO ================= -->
+    <section id="tab-budget" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Simulatore & Budget Previsionale Anno Successivo</div>
+            <div class="card-sub">Modifica i driver qui sotto per una simulazione What-If immediata, poi salva sul foglio Google</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:12px;font-weight:600;">Anno Target:</label>
+            <select id="budTargetYear" onchange="reloadForTargetYear()">
+              <option value="2027">2027</option>
+              <option value="2028">2028</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" onclick="resetBudgetSliders()">Ripristina</button>
+            <button class="btn btn-success btn-sm" onclick="saveBudgetParams()">💾 Salva Parametri nel Foglio</button>
+          </div>
+        </div>
+
+        <div class="driver-grid">
+          <div class="driver-box">
+            <label><span>Crescita Ricavi % (su Run-Rate)</span><span id="lblGrowth" class="num text-primary">+10,0%</span></label>
+            <input type="range" id="sldGrowth" min="-30" max="60" step="0.5" value="10" oninput="renderBudgetSimulation()" />
+          </div>
+          <div class="driver-box">
+            <label><span>Aliquota Fiscale Stimata %</span><span id="lblTax" class="num">24,0%</span></label>
+            <input type="range" id="sldTax" min="0" max="50" step="0.5" value="24" oninput="renderBudgetSimulation()" />
+          </div>
+          <div class="driver-box">
+            <label><span>Cassa Iniziale (01/01/2025)</span><span id="lblStartCash" class="num">€ 0</span></label>
+            <input type="number" id="inpStartCash" step="500" oninput="renderBudgetSimulation()" style="width:100%;" />
+          </div>
+          <div class="driver-box">
+            <label><span>Soglia Alert Cassa Minima</span><span id="lblMinCash" class="num">€ 5.000</span></label>
+            <input type="number" id="inpMinCash" step="500" oninput="renderBudgetSimulation()" style="width:100%;" />
+          </div>
+        </div>
+
+        <div id="budKpiGrid" class="grid grid-kpi spacer-top"></div>
+        <div class="chart-box"><canvas id="chartBudget"></canvas></div>
+        <div class="table-wrap spacer-top"><table id="tblBudget"></table></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= MODALS ================= -->
+
+  <!-- Modal Movimento Cassa -->
+  <div id="modalMovement" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="movModalTitle">Nuovo Movimento di Cassa</h3>
+        <button class="modal-close" onclick="closeModal('modalMovement')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="mId" />
+        <input type="hidden" id="mRicRef" />
+        <div class="form-grid">
+          <div class="field"><label>Data *</label><input type="date" id="mData" required /></div>
+          <div class="field">
+            <label>Tipo *</label>
+            <select id="mTipo">
+              <option value="Uscita">Uscita</option>
+              <option value="Entrata">Entrata</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Categoria *</label>
+            <input type="text" id="mCat" list="catSuggestions" placeholder="Es. Affitto, Utenze, Staff, Sponsor..." />
+            <datalist id="catSuggestions">
+              <option value="Affitto & Locazione"></option>
+              <option value="Utenze (Luce/Gas/Acqua)"></option>
+              <option value="Compensi Staff / Coach"></option>
+              <option value="Software & Gestionale"></option>
+              <option value="Assicurazioni & Tasse"></option>
+              <option value="Attrezzatura & Manutenzione"></option>
+              <option value="Marketing & Social"></option>
+              <option value="Progetti / Investimenti"></option>
+              <option value="Merchandising / Bar"></option>
+              <option value="Sponsor & Partnership"></option>
+              <option value="Commercialista / Consulenze"></option>
+              <option value="Altro"></option>
+            </datalist>
+          </div>
+          <div class="field"><label>Importo (EUR) *</label><input type="number" id="mImporto" step="0.01" min="0" placeholder="0.00" /></div>
+          <div class="field full"><label>Descrizione</label><input type="text" id="mDesc" placeholder="Es. Quota iscrizioni evento / Affitto Gennaio" /></div>
+          <div class="field"><label>Controparte / Fornitore</label><input type="text" id="mControparte" /></div>
+          <div class="field">
+            <label>Collega a Progetto (opzionale)</label>
+            <select id="mProj"></select>
+          </div>
+          <div class="field">
+            <label>Metodo Pagamento</label>
+            <select id="mMetodo">
+              <option value="">-- Non specificato --</option>
+              <option value="Bonifico">Bonifico</option>
+              <option value="POS / Carta">POS / Carta</option>
+              <option value="Contanti">Contanti</option>
+              <option value="SDD / Addebito Diretto">SDD / Addebito Diretto</option>
+              <option value="Satispay / PayPal">Satispay / PayPal</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Stato Pagamento</label>
+            <select id="mStato">
+              <option value="Pagato">Pagato / Incassato</option>
+              <option value="Previsto">Previsto / In attesa</option>
+            </select>
+          </div>
+          <div class="field full"><label>Note</label><textarea id="mNote" rows="2"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalMovement')">Annulla</button>
+        <button class="btn btn-primary" onclick="submitMovement()">Salva nel Foglio Google</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Costo Ricorrente -->
+  <div id="modalRecurring" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="recModalTitle">Nuovo Costo Ricorrente</h3>
+        <button class="modal-close" onclick="closeModal('modalRecurring')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="rId" />
+        <div class="form-grid">
+          <div class="field full"><label>Voce di Costo *</label><input type="text" id="rVoce" placeholder="Es. Affitto Locale Palestra" /></div>
+          <div class="field"><label>Categoria</label><input type="text" id="rCat" list="catSuggestions" placeholder="Es. Affitto & Locazione" /></div>
+          <div class="field"><label>Fornitore</label><input type="text" id="rForn" /></div>
+          <div class="field"><label>Importo Singola Scadenza (EUR) *</label><input type="number" id="rImp" step="0.01" min="0" oninput="previewRecurringImpact()" /></div>
+          <div class="field">
+            <label>Frequenza *</label>
+            <select id="rFreq" onchange="previewRecurringImpact()">
+              <option value="Mensile">Mensile</option>
+              <option value="Bimestrale">Bimestrale</option>
+              <option value="Trimestrale">Trimestrale</option>
+              <option value="Semestrale">Semestrale</option>
+              <option value="Annuale">Annuale</option>
+              <option value="Una Tantum">Una Tantum</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Mese Inizio (1–12)</label>
+            <select id="rMese" onchange="previewRecurringImpact()"></select>
+          </div>
+          <div class="field"><label>Giorno Addebito (1–31)</label><input type="number" id="rGiorno" min="1" max="31" value="1" /></div>
+          <div class="field">
+            <label>Stato</label>
+            <select id="rAttivo" onchange="previewRecurringImpact()">
+              <option value="true">Attivo (Sì)</option>
+              <option value="false">Sospeso (No)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Impatto Calcolato</label>
+            <div id="rPreview" style="padding:7px 10px;background:#f1f5f9;border-radius:8px;font-size:12px;font-weight:600;">—</div>
+          </div>
+          <div class="field full"><label>Note</label><textarea id="rNote" rows="2"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalRecurring')">Annulla</button>
+        <button class="btn btn-primary" onclick="submitRecurring()">Salva Costo Ricorrente</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Progetto -->
+  <div id="modalProject" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="projModalTitle">Nuovo Progetto</h3>
+        <button class="modal-close" onclick="closeModal('modalProject')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="pId" />
+        <div class="form-grid">
+          <div class="field full"><label>Nome Progetto *</label><input type="text" id="pNome" placeholder="Es. Reborn Cup 2027, Acquisto Rack, Camp Estivo" /></div>
+          <div class="field"><label>Responsabile</label><input type="text" id="pResp" /></div>
+          <div class="field">
+            <label>Stato</label>
+            <select id="pStato">
+              <option value="Pianificato">Pianificato</option>
+              <option value="In Corso">In Corso</option>
+              <option value="Completato">Completato</option>
+              <option value="Sospeso">Sospeso</option>
+            </select>
+          </div>
+          <div class="field"><label>Data Inizio</label><input type="date" id="pInizio" /></div>
+          <div class="field"><label>Data Fine Prevista</label><input type="date" id="pFine" /></div>
+          <div class="field"><label>Mese Imputazione Budget</label><select id="pMeseImp"></select></div>
+          <div class="field">
+            <label>Saldo Previsto (Anteprima)</label>
+            <div id="pPreview" style="padding:7px 10px;background:#f1f5f9;border-radius:8px;font-size:12.5px;font-weight:700;">€ 0,00</div>
+          </div>
+          <div class="field"><label>Budget Entrate Previste (EUR)</label><input type="number" id="pBudEnt" step="0.01" value="0" oninput="previewProjectSaldo()" /></div>
+          <div class="field"><label>Budget Spese Previste (EUR)</label><input type="number" id="pBudSpe" step="0.01" value="0" oninput="previewProjectSaldo()" /></div>
+          <div class="field full"><label>Note</label><textarea id="pNote" rows="2"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalProject')">Annulla</button>
+        <button class="btn btn-primary" onclick="submitProject()">Salva Progetto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Import CSV -->
+  <div id="modalCsv" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Importa Export CSV Gestionale</h3>
+        <button class="modal-close" onclick="closeModal('modalCsv')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">
+          Carica direttamente il file <strong>lista-abbonamenti-*.csv</strong> scaricato dal gestionale.
+          Lo script forza la colonna <code>VALORE</code> come numero puro (<code>0.00</code>), eliminando
+          per sempre il bug delle durate <code>PT120H00M00.000S</code> di Google Sheets.
+        </p>
+        <div id="dropzone" class="dropzone" onclick="document.getElementById('csvFileInput').click()">
+          <div style="font-size:26px;margin-bottom:6px;">📄</div>
+          <div style="font-weight:600;">Trascina qui il file CSV oppure clicca per sceglierlo</div>
+          <small style="color:var(--muted);">Supporta delimitatore <code>;</code> o <code>,</code> e date <code>dd-mm-yyyy</code> / <code>yyyy-mm-dd</code></small>
+          <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none;" onchange="handleCsvFile(this.files[0])" />
+        </div>
+        <div id="csvPreviewBox" style="display:none;margin-top:12px;padding:12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;font-size:12.5px;"></div>
+        <div class="field spacer-top">
+          <label>Modalità Importazione</label>
+          <select id="csvMode">
+            <option value="replace">Sostituisci tutto il foglio "Import CSV" (consigliato per export completo)</option>
+            <option value="append">Aggiungi solo nuove righe (salta duplicati esatti)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalCsv')">Annulla</button>
+        <button id="btnConfirmCsv" class="btn btn-success" disabled onclick="submitCsvImport()">Carica e Ricalcola Tutto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Genera Scadenze Ricorrenti -->
+  <div id="modalGenRec" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Genera Movimenti da Costi Ricorrenti</h3>
+        <button class="modal-close" onclick="closeModal('modalGenRec')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">
+          Inserisce automaticamente in <strong>Movimenti Cassa</strong> tutti i costi ricorrenti attivi in scadenza nel mese selezionato (saltando quelli già presenti).
+        </p>
+        <div class="form-grid">
+          <div class="field"><label>Anno</label><input type="number" id="gAnno" value="2027" /></div>
+          <div class="field"><label>Mese</label><select id="gMese"></select></div>
+          <div class="field full">
+            <label>Stato iniziale</label>
+            <select id="gStato">
+              <option value="Previsto">Previsto / In attesa</option>
+              <option value="Pagato">Già Pagato</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalGenRec')">Annulla</button>
+        <button class="btn btn-primary" onclick="submitGenRecurring()">Genera Scadenze</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Parametri Rapidi -->
+  <div id="modalSettings" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Parametri Generali Dashboard</h3>
+        <button class="modal-close" onclick="closeModal('modalSettings')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field"><label>Cassa Iniziale (01/01/2025) EUR</label><input type="number" id="sStartCash" step="100" /></div>
+          <div class="field"><label>Soglia Alert Cassa Minima EUR</label><input type="number" id="sMinCash" step="100" /></div>
+          <div class="field"><label>Crescita Ricavi Budget %</label><input type="number" id="sGrowth" step="0.5" /></div>
+          <div class="field"><label>Aliquota Fiscale Stimata %</label><input type="number" id="sTax" step="0.5" /></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modalSettings')">Annulla</button>
+        <button class="btn btn-primary" onclick="submitSettings()">Salva Parametri</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOADER & TOASTS -->
+  <div id="loader" class="loader">
+    <div class="spinner"></div>
+    <div id="loaderMsg" style="font-weight:600;color:#0f172a;">Caricamento dati...</div>
+  </div>
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script>
+    /* ================= STATE & HELPERS ================= */
+    const MESI_IT = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+    const MESI_BR = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
+    const CAT_ORDER = ['Trimestrale','Ingressi / Drop-in','Mensile','Annuale','Semestrale','Personal Trainer','Altro / Programmi'];
+
+    let STATE = null;
+    let CHARTS = {};
+    let OVERVIEW_MODE = 'cassa';
+    let REV_METRIC = 'dal';
+    let HEATMAP_MODE = 'dal';
+    let PENDING_CSV_TEXT = '';
+
+    const fmtEur = (n, dec = 0) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: dec, maximumFractionDigits: dec }).format(Number(n) || 0);
+    const fmtEur2 = (n) => fmtEur(n, 2);
+    const fmtPct = (n, dec = 1) => ((Number(n) || 0) * 100).toFixed(dec).replace('.', ',') + '%';
+    const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function showLoader(msg) {
+      document.getElementById('loaderMsg').textContent = msg || 'Elaborazione...';
+      document.getElementById('loader').classList.add('show');
+    }
+    function hideLoader() { document.getElementById('loader').classList.remove('show'); }
+
+    function toast(msg, type = '') {
+      const wrap = document.getElementById('toastWrap');
+      const el = document.createElement('div');
+      el.className = 'toast ' + type;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, 3800);
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function destroyChart(key) {
+      if (CHARTS[key]) { CHARTS[key].destroy(); delete CHARTS[key]; }
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+      setTimeout(() => Object.values(CHARTS).forEach(c => { try { c.resize(); } catch (e) {} }), 60);
+    }
+
+    function runGas(fnName, args, loaderMsg) {
+      return new Promise((resolve, reject) => {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('Esegui questa pagina come Web App distribuita dentro Google Apps Script.'));
+          return;
+        }
+        showLoader(loaderMsg || 'Sincronizzazione con Google Sheets...');
+        const runner = google.script.run
+          .withSuccessHandler(res => { hideLoader(); resolve(res); })
+          .withFailureHandler(err => { hideLoader(); reject(err); });
+        runner[fnName].apply(runner, args || []);
+      });
+    }
+
+    /* ================= INIT ================= */
+    window.addEventListener('DOMContentLoaded', () => {
+      // Popola dropdown mesi statici
+      ['rMese','pMeseImp','gMese'].forEach(id => {
+        const el = document.getElementById(id);
+        el.innerHTML = MESI_IT.map((m, i) => `<option value="${i+1}">${i+1} - ${m}</option>`).join('');
+      });
+      const mf = document.getElementById('movFilterMonth');
+      mf.innerHTML = '<option value="">Tutti i mesi</option>' + MESI_IT.map((m, i) => `<option value="${i+1}">${m}</option>`).join('');
+
+      // Drag & drop CSV
+      const dz = document.getElementById('dropzone');
+      ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+      ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+      dz.addEventListener('drop', e => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) handleCsvFile(f);
+      });
+
+      loadData(2027, false);
+    });
+
+    async function loadData(targetYear, forceRefresh) {
+      try {
+        const data = await runGas('getDashboardData', [targetYear || 2027, !!forceRefresh], 'Lettura database Google Sheets...');
+        applyData(data);
+      } catch (err) {
+        toast('Errore: ' + (err.message || err), 'error');
+        document.getElementById('metaLine').textContent = err.message || 'Errore di caricamento';
+      }
+    }
+
+    async function syncFromSheets() {
+      try {
+        await runGas('syncAllSummarySheets', [], 'Ricalcolo fogli di riepilogo...');
+        await loadData(Number(document.getElementById('budTargetYear').value) || 2027, true);
+        toast('Tutti i fogli sono stati sincronizzati e ricalcolati!', 'success');
+      } catch (err) {
+        toast('Errore sincronizzazione: ' + (err.message || err), 'error');
+      }
+    }
+
+    function reloadForTargetYear() {
+      loadData(Number(document.getElementById('budTargetYear').value) || 2027, true);
+    }
+
+    function applyData(data) {
+      STATE = data;
+      document.getElementById('metaLine').textContent =
+        `${data.meta.spreadsheetName} • ${data.csv.totalRows.toLocaleString('it-IT')} abbonamenti • Aggiornato: ${data.meta.generatedAt}`;
+
+      // Popola selettori anno
+      const flowYrs = [...new Set(data.model.flowRows.map(r => r.anno))].sort();
+      ['ovYearSelect', 'cashYearSelect'].forEach(id => {
+        const sel = document.getElementById(id);
+        const prev = sel.value;
+        sel.innerHTML = flowYrs.map(y => `<option value="${y}">${y}${y >= data.meta.targetYear ? ' (Budget)' : ''}</option>`).join('');
+        sel.value = (prev && flowYrs.includes(Number(prev))) ? prev : String(flowYrs.includes(2026) ? 2026 : flowYrs[flowYrs.length - 1]);
+      });
+
+      const topYrs = Object.keys(data.csv.topAbbYear).map(Number).sort((a,b)=>b-a);
+      const tSel = document.getElementById('topAbbYearSelect');
+      tSel.innerHTML = topYrs.map(y => `<option value="${y}">${y}</option>`).join('');
+      if (topYrs.includes(2026)) tSel.value = '2026';
+
+      const movYrs = [...new Set(data.movements.map(m => m.anno).concat([2025, 2026, 2027]))].sort((a,b)=>b-a);
+      const mfy = document.getElementById('movFilterYear');
+      mfy.innerHTML = '<option value="">Tutti gli anni</option>' + movYrs.map(y => `<option value="${y}">${y}</option>`).join('');
+
+      // Popola dropdown progetti
+      const pOpts = '<option value="">-- Nessun progetto --</option>' +
+        data.projects.map(p => `<option value="${esc(p.id)}">#${esc(p.id)} — ${esc(p.nome)}</option>`).join('');
+      document.getElementById('mProj').innerHTML = pOpts;
+      document.getElementById('movFilterProj').innerHTML = '<option value="">Tutti i progetti</option>' +
+        data.projects.map(p => `<option value="${esc(p.id)}">#${esc(p.id)} — ${esc(p.nome)}</option>`).join('');
+
+      // Imposta slider budget dai parametri reali salvati
+      resetBudgetSliders(false);
+
+      renderAll();
+    }
+
+    function renderAll() {
+      if (!STATE) return;
+      renderOverview();
+      renderRevenueTab();
+      renderCashTab();
+      renderRecurringTab();
+      renderProjectsTab();
+      renderBudgetSimulation();
+    }
+
+    /* ================= TAB 1: PANORAMICA ================= */
+    function setOverviewMode(mode) {
+      OVERVIEW_MODE = mode;
+      document.getElementById('ovModeCassa').classList.toggle('active', mode === 'cassa');
+      document.getElementById('ovModePrev').classList.toggle('active', mode === 'prev');
+      renderOverviewCharts();
+    }
+
+    function renderOverview() {
+      const { csv, model, params, projectsTotal } = STATE;
+      const y25 = csv.byYearStats[2025] || { dal: 0, comp: 0 };
+      const y26 = csv.byYearStats[2026] || { dal: 0, comp: 0, nAbb: 0, clientiUnici: 0 };
+      const yoy26 = y25.dal ? (y26.dal / y25.dal - 1) : 0;
+      const flow26 = model.flowRows.filter(r => r.anno === 2026);
+      const endCash26 = flow26.length ? flow26[flow26.length - 1].cassaCumulata : 0;
+
+      // ALERT BANNER
+      const alerts = [];
+      if (csv.corruptedDurationCount > 0) {
+        alerts.push(`<div class="alert alert-danger"><strong>⚠ Bug Formato VALORE rilevato (${csv.corruptedDurationCount.toLocaleString('it-IT')} righe):</strong> il foglio <em>Import CSV</em> contiene durate (es. <code>PT120H00M00.000S</code>) invece di euro decimali. Usa il pulsante <strong>⬆ Importa CSV</strong> qui in alto per ricaricare <code>lista-abbonamenti-*.csv</code> in modo pulito e ripristinare le cifre esatte.</div>`);
+      }
+      if (model.recAnnualTotal === 0) {
+        alerts.push(`<div class="alert alert-warning"><strong>⚠ Costi Ricorrenti non ancora inseriti (€ 0/anno):</strong> la cassa netta e le tasse stimate risultano attualmente sovrastimate perché mancano affitto, utenze, staff, software e altri costi fissi. Vai nel tab <strong>Costi Ricorrenti</strong> per aggiungerli.</div>`);
+      }
+      if (csv.audit.duplicateCount > 0) {
+        alerts.push(`<div class="alert alert-warning"><strong>Audit Duplicati CSV:</strong> trovate <strong>${csv.audit.duplicateCount}</strong> righe duplicate esatte (somma ${fmtEur2(csv.audit.duplicateSum)}). Righe con € 0,00: <strong>${csv.audit.zeroCount}</strong> • Date DAL future: <strong>${csv.audit.futureCount}</strong> (${fmtEur2(csv.audit.futureSum)}).</div>`);
+      }
+      if (csv.audit.expiryBuckets.le30.count > 0) {
+        alerts.push(`<div class="alert alert-info"><strong>Rinnovi prioritari:</strong> <strong>${csv.audit.expiryBuckets.le30.count}</strong> contratti attivi (${fmtEur(csv.audit.expiryBuckets.le30.val)}) scadono entro 30 giorni dal ${esc(csv.audit.refDate)}.</div>`);
+      }
+      document.getElementById('alertsBanner').innerHTML = alerts.join('');
+
+      // KPI GRID
+      const kpis = [
+        { label: 'Ricavi 2026 (DAL)', val: fmtEur(y26.dal), meta: `<span class="badge ${yoy26 >= 0 ? 'badge-green':'badge-red'}">${yoy26 >= 0 ? '+':''}${fmtPct(yoy26)} vs 2025</span> ${y26.clientiUnici} clienti` },
+        { label: 'Competenza Pro-Rata 2026', val: fmtEur(y26.comp), meta: `Ripartizione giornaliera DAL–AL` },
+        { label: `Run-Rate FY${model.baseYear}`, val: fmtEur(model.runRateBaseYear), meta: `Budget ${model.targetYear}: ${fmtEur(model.budgetRicaviTotal)}` },
+        { label: 'Contratti Attivi', val: fmtEur(csv.audit.activeValue), meta: `${csv.audit.activeCount} abb. • ${csv.audit.activeUniqueClients} clienti unici` },
+        { label: 'Costi Ricorrenti / Anno', val: fmtEur(model.recAnnualTotal), meta: `${fmtEur(model.recAnnualTotal / 12)}/mese equiv.` },
+        { label: 'Cassa Cumulata Fine 2026', val: fmtEur(endCash26), meta: `<span class="badge ${endCash26 >= params.sogliaCassaMinima ? 'badge-green':'badge-red'}">${endCash26 >= params.sogliaCassaMinima ? 'Sopra soglia':'Sotto soglia'} (${fmtEur(params.sogliaCassaMinima)})</span>` }
+      ];
+      document.getElementById('kpiGrid').innerHTML = kpis.map(k =>
+        `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-val num">${k.val}</div><div class="kpi-meta">${k.meta}</div></div>`
+      ).join('');
+
+      // Active by Category table
+      const catRows = csv.audit.activeByCategory || [];
+      document.getElementById('tblActiveCat').innerHTML = `
+        <thead><tr><th>Categoria</th><th class="text-right">Contratti</th><th class="text-right">Valore EUR</th><th class="text-right">Quota %</th></tr></thead>
+        <tbody>
+          ${catRows.map(c => `<tr><td>${esc(c.cat)}</td><td class="text-right num">${c.count}</td><td class="text-right num">${fmtEur2(c.val)}</td><td class="text-right num">${fmtPct(csv.audit.activeValue ? c.val / csv.audit.activeValue : 0)}</td></tr>`).join('')}
+          <tr class="row-total"><td>Totale Attivi</td><td class="text-right num">${csv.audit.activeCount}</td><td class="text-right num">${fmtEur2(csv.audit.activeValue)}</td><td class="text-right num">100,0%</td></tr>
+        </tbody>`;
+
+      renderOverviewCharts();
+    }
+
+    function renderOverviewCharts() {
+      const { csv, model } = STATE;
+      const selYr = Number(document.getElementById('ovYearSelect').value) || 2026;
+      const rows = model.flowRows.filter(r => r.anno === selYr);
+
+      const ent = rows.map(r => OVERVIEW_MODE === 'prev' ? r.totaleEntratePreviste : r.totaleEntrateCassa);
+      const usc = rows.map(r => OVERVIEW_MODE === 'prev' ? r.totaleUscitePreviste : r.totaleUsciteCassa);
+      const net = rows.map((r, i) => Number((ent[i] - usc[i]).toFixed(2)));
+
+      destroyChart('ovMonthly');
+      CHARTS.ovMonthly = new Chart(document.getElementById('chartOverviewMonthly'), {
+        type: 'bar',
+        data: {
+          labels: MESI_BR,
+          datasets: [
+            { label: 'Entrate', data: ent, backgroundColor: 'rgba(16,185,129,.78)', borderRadius: 5, order: 2 },
+            { label: 'Uscite', data: usc, backgroundColor: 'rgba(239,68,68,.78)', borderRadius: 5, order: 2 },
+            { label: 'Margine Mensile', data: net, type: 'line', borderColor: '#1d4ed8', backgroundColor: '#1d4ed8', borderWidth: 2.5, tension: .3, pointRadius: 3.5, order: 1 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+
+      // Expiry donut
+      const eb = csv.audit.expiryBuckets;
+      document.getElementById('expirySub').textContent = `${csv.audit.activeCount} contratti • ${fmtEur(csv.audit.activeValue)}`;
+      destroyChart('expiry');
+      CHARTS.expiry = new Chart(document.getElementById('chartExpiry'), {
+        type: 'doughnut',
+        data: {
+          labels: [`<=30 gg (${eb.le30.count})`, `31–60 gg (${eb.b31_60.count})`, `61–90 gg (${eb.b61_90.count})`, `>90 gg (${eb.gt90.count})`],
+          datasets: [{
+            data: [eb.le30.val, eb.b31_60.val, eb.b61_90.val, eb.gt90.val],
+            backgroundColor: ['#ef4444','#f59e0b','#3b82f6','#10b981'],
+            borderWidth: 2, borderColor: '#fff'
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => `${c.label}: ${fmtEur2(c.parsed)}` } } }
+        }
+      });
+
+      // Overview yearly chart
+      const yrs = csv.years.filter(y => y <= 2027);
+      destroyChart('ovYearly');
+      CHARTS.ovYearly = new Chart(document.getElementById('chartOverviewYearly'), {
+        type: 'bar',
+        data: {
+          labels: yrs,
+          datasets: [
+            { label: 'Ricavi DAL', data: yrs.map(y => (csv.byYearStats[y]||{}).dal || 0), backgroundColor: 'rgba(37,99,235,.8)', borderRadius: 4 },
+            { label: 'Competenza Pro-Rata', data: yrs.map(y => (csv.byYearStats[y]||{}).comp || 0), backgroundColor: 'rgba(124,58,237,.65)', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+    }
+
+    /* ================= TAB 2: RICAVI & STORICO ================= */
+    function setRevMetric(m) {
+      REV_METRIC = m;
+      document.getElementById('revMetricDal').classList.toggle('active', m === 'dal');
+      document.getElementById('revMetricComp').classList.toggle('active', m === 'comp');
+      renderRevenueCompareChart();
+    }
+    function setHeatmapMode(m) {
+      HEATMAP_MODE = m;
+      document.getElementById('hmDalBtn').classList.toggle('active', m === 'dal');
+      document.getElementById('hmCompBtn').classList.toggle('active', m === 'comp');
+      renderHeatmap();
+    }
+
+    function renderRevenueTab() {
+      renderRevenueCompareChart();
+      renderClientsTicketChart();
+      renderCategoriesTable();
+      renderTopAbbonamenti();
+      renderYearlySummaryTable();
+      renderHeatmap();
+    }
+
+    function renderRevenueCompareChart() {
+      const src = REV_METRIC === 'dal' ? STATE.csv.dalByYearMonth : STATE.csv.compByYearMonth;
+      destroyChart('revCompare');
+      CHARTS.revCompare = new Chart(document.getElementById('chartRevCompare'), {
+        type: 'line',
+        data: {
+          labels: MESI_BR,
+          datasets: [
+            { label: '2025', data: src['2025'] || [], borderColor: '#94a3b8', backgroundColor: '#94a3b8', borderWidth: 2, tension: .3 },
+            { label: '2026', data: src['2026'] || [], borderColor: '#1d4ed8', backgroundColor: 'rgba(29,78,216,.1)', fill: true, borderWidth: 2.8, tension: .3 },
+            { label: '2027 (contratt.)', data: src['2027'] || [], borderColor: '#10b981', borderDash: [5,5], borderWidth: 2, tension: .3 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+    }
+
+    function renderClientsTicketChart() {
+      const yrs = STATE.csv.years.filter(y => y <= 2026);
+      destroyChart('clientsTicket');
+      CHARTS.clientsTicket = new Chart(document.getElementById('chartClientsTicket'), {
+        type: 'bar',
+        data: {
+          labels: yrs,
+          datasets: [
+            { label: 'Clienti Unici', data: yrs.map(y => (STATE.csv.byYearStats[y]||{}).clientiUnici || 0), backgroundColor: 'rgba(16,185,129,.75)', yAxisID: 'y', borderRadius: 4 },
+            { label: 'Ticket Medio Pos. (€)', data: yrs.map(y => (STATE.csv.byYearStats[y]||{}).ticketMedioPos || 0), type: 'line', borderColor: '#d97706', backgroundColor: '#d97706', borderWidth: 2.5, yAxisID: 'y1', tension: .25 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: {
+            y: { position: 'left', title: { display: true, text: 'Clienti' } },
+            y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: v => '€' + v } }
+          }
+        }
+      });
+    }
+
+    function renderCategoriesTable() {
+      const cy = STATE.csv.byCategoryYear || {};
+      const tot26 = (STATE.csv.byYearStats[2026]||{}).dal || 0;
+      const yrs = [2022,2023,2024,2025,2026];
+      const rows = CAT_ORDER.map(cat => {
+        const m = cy[cat] || {};
+        const v25 = m[2025] || 0, v26 = m[2026] || 0;
+        const delta = v25 ? (v26 / v25 - 1) : null;
+        return `<tr>
+          <td><strong>${esc(cat)}</strong></td>
+          ${yrs.map(y => `<td class="text-right num">${fmtEur(m[y]||0)}</td>`).join('')}
+          <td class="text-right num">${fmtPct(tot26 ? v26/tot26 : 0)}</td>
+          <td class="text-right num ${delta===null?'text-muted':(delta>=0?'text-green':'text-red')}">${delta===null?'—':(delta>=0?'+':'')+fmtPct(delta)}</td>
+        </tr>`;
+      }).join('');
+      document.getElementById('tblCategories').innerHTML = `<thead><tr><th>Categoria</th>${yrs.map(y=>`<th class="text-right">${y}</th>`).join('')}<th class="text-right">Quota 2026</th><th class="text-right">Var % 25–26</th></tr></thead><tbody>${rows}</tbody>`;
+    }
+
+    function renderTopAbbonamenti() {
+      const yr = document.getElementById('topAbbYearSelect').value || '2026';
+      const list = (STATE.csv.topAbbYear[yr] || []).slice(0, 12);
+      const tot = (STATE.csv.byYearStats[yr]||{}).dal || 0;
+      document.getElementById('tblTopAbb').innerHTML = `
+        <thead><tr><th>Abbonamento</th><th class="text-right">N.</th><th class="text-right">Ricavi EUR</th><th class="text-right">Media</th><th class="text-right">Quota</th></tr></thead>
+        <tbody>${list.map(a => `<tr><td>${esc(a.nome)}</td><td class="text-right num">${a.count}</td><td class="text-right num">${fmtEur(a.sum)}</td><td class="text-right num">${fmtEur2(a.avg)}</td><td class="text-right num">${fmtPct(tot ? a.sum/tot : 0)}</td></tr>`).join('')}</tbody>`;
+    }
+
+    function renderYearlySummaryTable() {
+      const yrs = STATE.csv.years.filter(y => y <= 2028);
+      const rows = yrs.map((y, idx) => {
+        const s = STATE.csv.byYearStats[y] || {};
+        const prev = idx > 0 ? (STATE.csv.byYearStats[yrs[idx-1]]||{}).dal || 0 : 0;
+        const yoy = prev ? (s.dal / prev - 1) : null;
+        return `<tr>
+          <td><strong>${y}</strong></td>
+          <td class="text-right num">${s.nAbb || 0}</td>
+          <td class="text-right num">${s.zeroRows || 0}</td>
+          <td class="text-right num">${s.clientiUnici || 0}</td>
+          <td class="text-right num">${fmtEur2(s.dal || 0)}</td>
+          <td class="text-right num ${yoy===null?'text-muted':(yoy>=0?'text-green':'text-red')}">${yoy===null?'—':(yoy>=0?'+':'')+fmtPct(yoy)}</td>
+          <td class="text-right num">${fmtEur2(s.comp || 0)}</td>
+          <td class="text-right num">${fmtEur2(s.ticketMedioPos || 0)}</td>
+        </tr>`;
+      }).join('');
+      document.getElementById('tblYearlySummary').innerHTML = `
+        <thead><tr><th>Anno</th><th class="text-right">N. Abb.</th><th class="text-right">Righe €0</th><th class="text-right">Clienti</th><th class="text-right">Ricavi DAL</th><th class="text-right">YoY %</th><th class="text-right">Competenza</th><th class="text-right">Ticket Pos.</th></tr></thead>
+        <tbody>${rows}<tr class="row-total"><td colspan="4">Totale Riconciliato 2018–2028</td><td class="text-right num">${fmtEur2(STATE.csv.totalDal)}</td><td></td><td class="text-right num">${fmtEur2(STATE.csv.totalComp)}</td><td></td></tr></tbody>`;
+    }
+
+    function renderHeatmap() {
+      const src = HEATMAP_MODE === 'dal' ? STATE.csv.dalByYearMonth : STATE.csv.compByYearMonth;
+      const yrs = STATE.csv.years.filter(y => y >= 2018 && y <= 2027);
+      let maxVal = 1;
+      yrs.forEach(y => (src[String(y)]||[]).forEach(v => { if (v > maxVal) maxVal = v; }));
+      const w = STATE.model.seasonalityWeights;
+
+      const body = MESI_IT.map((mName, m) => {
+        let sum = 0;
+        const cells = yrs.map(y => {
+          const v = (src[String(y)]||[])[m] || 0;
+          sum += v;
+          const alpha = v > 0 ? Math.min(0.55, (v / maxVal) * 0.55 + 0.04) : 0;
+          return `<td class="hm-cell num" style="background:rgba(37,99,235,${alpha.toFixed(2)});">${v > 0 ? fmtEur(v) : '—'}</td>`;
+        }).join('');
+        return `<tr><td><strong>${mName}</strong></td>${cells}<td class="text-right num"><strong>${fmtEur(sum)}</strong></td><td class="text-right num">${fmtPct(w[m], 2)}</td></tr>`;
+      }).join('');
+
+      document.getElementById('tblHeatmap').innerHTML = `
+        <thead><tr><th>Mese</th>${yrs.map(y=>`<th class="text-right">${y}</th>`).join('')}<th class="text-right">Totale</th><th class="text-right">Stag. %</th></tr></thead>
+        <tbody>${body}</tbody>`;
+    }
+
+    /* ================= TAB 3: CASSA & MOVIMENTI ================= */
+    function renderCashTab() {
+      const yr = Number(document.getElementById('cashYearSelect').value) || 2026;
+      const rows = STATE.model.flowRows.filter(r => r.anno === yr);
+      const thr = STATE.params.sogliaCassaMinima;
+
+      destroyChart('cashFlow');
+      CHARTS.cashFlow = new Chart(document.getElementById('chartCashFlow'), {
+        type: 'bar',
+        data: {
+          labels: MESI_BR,
+          datasets: [
+            {
+              label: 'Flusso Netto Mensile',
+              data: rows.map(r => r.flussoNetto),
+              backgroundColor: rows.map(r => r.flussoNetto >= 0 ? 'rgba(5,150,105,.78)' : 'rgba(220,38,38,.82)'),
+              borderRadius: 5, yAxisID: 'y'
+            },
+            {
+              label: 'Cassa Cumulata',
+              data: rows.map(r => r.cassaCumulata),
+              type: 'line', borderColor: '#1d4ed8', backgroundColor: '#1d4ed8',
+              borderWidth: 2.5, tension: .25, yAxisID: 'y1'
+            },
+            {
+              label: 'Soglia Minima',
+              data: rows.map(() => thr),
+              type: 'line', borderColor: '#dc2626', borderDash: [6,4],
+              borderWidth: 1.5, pointRadius: 0, yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: {
+            y: { position: 'left', ticks: { callback: v => fmtEur(v) } },
+            y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: v => fmtEur(v) } }
+          }
+        }
+      });
+
+      const body = rows.map(r => {
+        const stBadge = r.stato === 'Surplus' ? 'badge-green' : (r.stato === 'Deficit' ? 'badge-red' : 'badge-amber');
+        return `<tr>
+          <td><strong>${r.meseNome}</strong>${r.isBudget ? ' <span class="badge badge-blue">Bud</span>':''}</td>
+          <td class="text-right num">${fmtEur(r.isBudget ? r.ricaviBudgetDal : r.ricaviDal)}</td>
+          <td class="text-right num text-muted">${fmtEur(r.ricaviComp)}</td>
+          <td class="text-right num">${fmtEur(r.isBudget ? r.entrateProgettiBudget : r.altreEntrateManuali)}</td>
+          <td class="text-right num">${fmtEur(r.costiRicorrenti)}</td>
+          <td class="text-right num">${fmtEur(r.usciteManuali + r.usciteProgettiBudget)}</td>
+          <td class="text-right num ${r.margineCassa>=0?'text-green':'text-red'}"><strong>${fmtEur(r.margineCassa)}</strong></td>
+          <td class="text-right num">${fmtEur(r.margineCE)}</td>
+          <td class="text-right num text-muted">${fmtEur(r.tasseStimate)}</td>
+          <td class="text-right num ${r.flussoNetto>=0?'text-green':'text-red'}"><strong>${fmtEur(r.flussoNetto)}</strong></td>
+          <td class="text-right num"><strong>${fmtEur(r.cassaCumulata)}</strong></td>
+          <td><span class="badge ${stBadge}">${esc(r.stato)}</span></td>
+        </tr>`;
+      }).join('');
+
+      const sumF = (k) => rows.reduce((a,r)=>a+(Number(r[k])||0), 0);
+      const totEnt = rows.reduce((a,r)=>a+(r.isBudget ? r.ricaviBudgetDal : r.ricaviDal), 0);
+      const totAltre = rows.reduce((a,r)=>a+(r.isBudget ? r.entrateProgettiBudget : r.altreEntrateManuali), 0);
+      const totUscAltre = rows.reduce((a,r)=>a+r.usciteManuali+r.usciteProgettiBudget, 0);
+
+      document.getElementById('tblCashMonthly').innerHTML = `
+        <thead><tr>
+          <th>Mese</th><th class="text-right">Ric. Abb.</th><th class="text-right">Comp.</th>
+          <th class="text-right">Altre Ent.</th><th class="text-right">Ricorrenti</th><th class="text-right">Altre Usc.</th>
+          <th class="text-right">Marg. Cassa</th><th class="text-right">Marg. CE</th><th class="text-right">Tasse</th>
+          <th class="text-right">Netto</th><th class="text-right">Cumulata</th><th>Stato</th>
+        </tr></thead>
+        <tbody>${body}
+          <tr class="row-total">
+            <td>Totale ${yr}</td>
+            <td class="text-right num">${fmtEur(totEnt)}</td>
+            <td class="text-right num">${fmtEur(sumF('ricaviComp'))}</td>
+            <td class="text-right num">${fmtEur(totAltre)}</td>
+            <td class="text-right num">${fmtEur(sumF('costiRicorrenti'))}</td>
+            <td class="text-right num">${fmtEur(totUscAltre)}</td>
+            <td class="text-right num">${fmtEur(sumF('margineCassa'))}</td>
+            <td class="text-right num">${fmtEur(sumF('margineCE'))}</td>
+            <td class="text-right num">${fmtEur(sumF('tasseStimate'))}</td>
+            <td class="text-right num">${fmtEur(sumF('flussoNetto'))}</td>
+            <td class="text-right num">${fmtEur(rows.length ? rows[rows.length-1].cassaCumulata : 0)}</td>
+            <td></td>
+          </tr>
+        </tbody>`;
+
+      renderMovementsTable();
+    }
+
+    function renderMovementsTable() {
+      const q = (document.getElementById('movSearch').value || '').toLowerCase();
+      const fy = document.getElementById('movFilterYear').value;
+      const fm = document.getElementById('movFilterMonth').value;
+      const ft = document.getElementById('movFilterType').value;
+      const fp = document.getElementById('movFilterProj').value;
+
+      const projMap = {};
+      STATE.projects.forEach(p => { projMap[p.id] = p.nome; });
+
+      const list = STATE.movements.filter(m => {
+        if (fy && String(m.anno) !== fy) return false;
+        if (fm && String(m.mese) !== fm) return false;
+        if (ft && m.tipo !== ft) return false;
+        if (fp && String(m.idProgetto) !== fp) return false;
+        if (q) {
+          const hay = [m.descrizione, m.controparte, m.categoria, m.note, projMap[m.idProgetto]||''].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const body = list.length ? list.map(m => `
+        <tr>
+          <td class="num">${esc(m.data)}</td>
+          <td><span class="badge ${m.tipo==='Entrata'?'badge-green':'badge-red'}">${esc(m.tipo)}</span></td>
+          <td>${esc(m.categoria)}</td>
+          <td><strong>${esc(m.descrizione || '—')}</strong>${m.note?`<div style="font-size:11px;color:var(--muted);">${esc(m.note)}</div>`:''}</td>
+          <td>${esc(m.controparte || '—')}</td>
+          <td>${m.idProgetto ? `<span class="badge badge-blue">#${esc(m.idProgetto)} ${esc(projMap[m.idProgetto]||'')}</span>` : '—'}</td>
+          <td class="text-right num ${m.tipo==='Entrata'?'text-green':'text-red'}"><strong>${m.tipo==='Entrata'?'+':'-'}${fmtEur2(m.importo)}</strong></td>
+          <td><span class="badge ${m.statoPagamento==='Pagato'?'badge-gray':'badge-amber'}">${esc(m.statoPagamento)}</span></td>
+          <td class="text-right" style="white-space:nowrap;">
+            <button class="btn btn-ghost btn-sm" onclick='editMovement(${m.id})'>Modifica</button>
+            <button class="btn btn-danger btn-sm" onclick='removeMovement(${m.id})'>Elimina</button>
+          </td>
+        </tr>`).join('') : `<tr><td colspan="9" class="text-center text-muted" style="padding:24px;">Nessun movimento trovato. Clicca <strong>+ Aggiungi Movimento</strong> per inserirne uno.</td></tr>`;
+
+      const totNet = list.reduce((a, m) => a + (m.tipo==='Entrata' ? m.importo : -m.importo), 0);
+      document.getElementById('tblMovements').innerHTML = `
+        <thead><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th>Descrizione</th><th>Controparte</th><th>Progetto</th><th class="text-right">Importo</th><th>Stato</th><th class="text-right">Azioni</th></tr></thead>
+        <tbody>${body}${list.length?`<tr class="row-total"><td colspan="6">Saldo Netto Filtrato (${list.length} movimenti)</td><td class="text-right num ${totNet>=0?'text-green':'text-red'}">${totNet>=0?'+':''}${fmtEur2(totNet)}</td><td colspan="2"></td></tr>`:''}</tbody>`;
+    }
+
+    /* ================= TAB 4: COSTI RICORRENTI ================= */
+    function renderRecurringTab() {
+      const rec = STATE.recurring;
+      const active = rec.filter(r => r.attivo);
+      const totM = STATE.model.recMonthlyTotals;
+      const totAnn = STATE.model.recAnnualTotal;
+      const peak = Math.max(...totM, 0);
+      const peakIdx = totM.indexOf(peak);
+
+      document.getElementById('recKpiGrid').innerHTML = [
+        { label: 'Impatto Annuo Stimato', val: fmtEur2(totAnn), meta: `Su ${active.length} voci attive` },
+        { label: 'Equivalente Mensile', val: fmtEur2(totAnn / 12), meta: `Media ponderata su 12 mesi` },
+        { label: 'Voci Attive / Totali', val: `${active.length} / ${rec.length}`, meta: `${rec.length - active.length} sospese` },
+        { label: 'Mese di Picco', val: fmtEur2(peak), meta: peak > 0 ? MESI_IT[peakIdx] : 'Nessun costo inserito' }
+      ].map(k => `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-val num">${k.val}</div><div class="kpi-meta">${k.meta}</div></div>`).join('');
+
+      destroyChart('recurring');
+      CHARTS.recurring = new Chart(document.getElementById('chartRecurring'), {
+        type: 'bar',
+        data: {
+          labels: MESI_BR,
+          datasets: [{ label: 'Costi Ricorrenti Mensili (€)', data: totM, backgroundColor: 'rgba(220,38,38,.78)', borderRadius: 5 }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => fmtEur2(c.parsed.y) } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+
+      const body = rec.length ? rec.map(c => `
+        <tr>
+          <td><strong>${esc(c.voce)}</strong>${c.fornitore?`<div style="font-size:11px;color:var(--muted);">${esc(c.fornitore)}</div>`:''}</td>
+          <td>${esc(c.categoria)}</td>
+          <td class="text-right num">${fmtEur2(c.importo)}</td>
+          <td>${esc(c.frequenza)} <span class="text-muted">(da M${c.meseInizio})</span></td>
+          <td><span class="badge ${c.attivo?'badge-green':'badge-gray'}">${c.attivo?'Attivo':'Sospeso'}</span></td>
+          <td class="text-right num">${fmtEur2(c.equivMensile)}</td>
+          <td class="text-right num"><strong>${fmtEur2(c.impattoAnnuo)}</strong></td>
+          <td>${c.mesi.map((v,i)=>`<span class="pill-month ${v>0?'':'pill-month-off'}" title="${MESI_IT[i]}: ${fmtEur2(v)}">${MESI_BR[i][0]}</span>`).join('')}</td>
+          <td class="text-right" style="white-space:nowrap;">
+            <button class="btn btn-ghost btn-sm" onclick="toggleRecurringActive(${c.id})">${c.attivo?'Sospendi':'Attiva'}</button>
+            <button class="btn btn-ghost btn-sm" onclick="editRecurring(${c.id})">Modifica</button>
+            <button class="btn btn-danger btn-sm" onclick="removeRecurring(${c.id})">Elimina</button>
+          </td>
+        </tr>`).join('') : `<tr><td colspan="9" class="text-center text-muted" style="padding:26px;">Nessun costo ricorrente presente. Clicca <strong>+ Nuovo Costo Ricorrente</strong> per inserire affitto, utenze, staff, software, ecc.</td></tr>`;
+
+      document.getElementById('tblRecurring').innerHTML = `
+        <thead><tr><th>Voce / Fornitore</th><th>Categoria</th><th class="text-right">Scadenza</th><th>Frequenza</th><th>Stato</th><th class="text-right">Equiv./Mese</th><th class="text-right">Tot. Annuo</th><th>Mesi Attivi</th><th class="text-right">Azioni</th></tr></thead>
+        <tbody>${body}${rec.length?`<tr class="row-total"><td colspan="5">Totale Costi Ricorrenti Attivi</td><td class="text-right num">${fmtEur2(totAnn/12)}</td><td class="text-right num">${fmtEur2(totAnn)}</td><td colspan="2"></td></tr>`:''}</tbody>`;
+    }
+
+    /* ================= TAB 5: PROGETTI ================= */
+    function renderProjectsTab() {
+      const projs = STATE.projects;
+      const tot = STATE.projectsTotal;
+      const pos = projs.filter(p => p.saldoReale > 0).length;
+      const neg = projs.filter(p => p.saldoReale < 0).length;
+
+      document.getElementById('projKpiGrid').innerHTML = [
+        { label: 'Saldo Previsto Totale', val: fmtEur2(tot.saldoPrevisto), meta: `Ent. ${fmtEur(tot.budgetEntrate)} • Usc. ${fmtEur(tot.budgetSpese)}` },
+        { label: 'Saldo Reale Totale', val: fmtEur2(tot.saldoReale), meta: `Ent. ${fmtEur(tot.entrateReali)} • Usc. ${fmtEur(tot.speseReali)}` },
+        { label: 'Scostamento vs Budget', val: (tot.saldoReale - tot.saldoPrevisto >= 0 ? '+':'') + fmtEur2(tot.saldoReale - tot.saldoPrevisto), meta: `Reale − Previsto` },
+        { label: 'Esito Progetti', val: `${projs.length} progetti`, meta: `<span class="badge badge-green">${pos} positivi</span> <span class="badge badge-red">${neg} negativi</span>` }
+      ].map(k => `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-val num">${k.val}</div><div class="kpi-meta">${k.meta}</div></div>`).join('');
+
+      destroyChart('projects');
+      CHARTS.projects = new Chart(document.getElementById('chartProjects'), {
+        type: 'bar',
+        data: {
+          labels: projs.map(p => `#${p.id} ${p.nome}`),
+          datasets: [
+            { label: 'Entrate Budget', data: projs.map(p => p.budgetEntrate), backgroundColor: 'rgba(147,197,253,.85)', borderRadius: 4 },
+            { label: 'Spese Budget', data: projs.map(p => p.budgetSpese), backgroundColor: 'rgba(252,165,165,.85)', borderRadius: 4 },
+            { label: 'Entrate Reali', data: projs.map(p => p.entrateReali), backgroundColor: '#059669', borderRadius: 4 },
+            { label: 'Spese Reali', data: projs.map(p => p.speseReali), backgroundColor: '#dc2626', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+
+      document.getElementById('projectsCards').innerHTML = projs.length ? projs.map(p => {
+        const badgeCls = p.saldoReale > 0 ? 'badge-green' : (p.saldoReale < 0 ? 'badge-red' : 'badge-gray');
+        const label = p.saldoReale > 0 ? 'POSITIVO' : (p.saldoReale < 0 ? 'NEGATIVO' : 'IN PAREGGIO');
+        const linkedMovs = STATE.movements.filter(m => String(m.idProgetto) === String(p.id));
+        return `<div class="proj-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div>
+              <div style="font-size:15px;font-weight:700;">#${esc(p.id)} ${esc(p.nome)}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${esc(p.stato)} • ${esc(p.dataInizio||'—')} → ${esc(p.dataFine||'—')} (Bud. M${p.meseImputazione})</div>
+            </div>
+            <span class="badge ${badgeCls}">${label}</span>
+          </div>
+          <div class="proj-stats">
+            <div class="proj-stat"><small>Entrate Reali</small><strong class="num text-green">${fmtEur2(p.entrateReali)}</strong><div style="font-size:10.5px;color:var(--muted);">Bud: ${fmtEur(p.budgetEntrate)}</div></div>
+            <div class="proj-stat"><small>Uscite Reali</small><strong class="num text-red">${fmtEur2(p.speseReali)}</strong><div style="font-size:10.5px;color:var(--muted);">Bud: ${fmtEur(p.budgetSpese)}</div></div>
+            <div class="proj-stat"><small>Saldo Reale</small><strong class="num ${p.saldoReale>=0?'text-green':'text-red'}">${fmtEur2(p.saldoReale)}</strong><div style="font-size:10.5px;color:var(--muted);">Bud: ${fmtEur(p.saldoPrevisto)}</div></div>
+          </div>
+          <div style="font-size:12px;margin-bottom:10px;">Scostamento vs Budget: <strong class="num ${p.scostamento>=0?'text-green':'text-red'}">${p.scostamento>=0?'+':''}${fmtEur2(p.scostamento)}</strong> • ${esc(p.esito)}</div>
+          ${linkedMovs.length ? `<details style="margin-bottom:10px;font-size:12px;"><summary style="cursor:pointer;font-weight:600;color:var(--primary);">${linkedMovs.length} movimenti collegati</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">${linkedMovs.map(m=>`<div style="display:flex;justify-content:space-between;background:#f8fafc;padding:4px 8px;border-radius:6px;"><span>${esc(m.data)} • ${esc(m.descrizione||m.categoria)}</span><strong class="num ${m.tipo==='Entrata'?'text-green':'text-red'}">${m.tipo==='Entrata'?'+':'-'}${fmtEur2(m.importo)}</strong></div>`).join('')}</div></details>` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-success btn-sm" onclick="openMovementForProject('${esc(p.id)}','Entrata')">+ Entrata</button>
+            <button class="btn btn-danger btn-sm" onclick="openMovementForProject('${esc(p.id)}','Uscita')">- Uscita</button>
+            <button class="btn btn-ghost btn-sm" onclick="editProject('${esc(p.id)}')">Modifica</button>
+            <button class="btn btn-ghost btn-sm" onclick="removeProject('${esc(p.id)}')">Elimina</button>
+          </div>
+        </div>`;
+      }).join('') : `<div class="card"><div class="text-center text-muted" style="padding:28px;">Nessun progetto inserito. Clicca <strong>+ Nuovo Progetto</strong> per creare il primo!</div></div>`;
+    }
+
+    /* ================= TAB 6: BUDGET SIMULATOR ================= */
+    function resetBudgetSliders(reRender = true) {
+      if (!STATE) return;
+      document.getElementById('sldGrowth').value = (STATE.params.crescitaBudgetPct * 100).toFixed(1);
+      document.getElementById('sldTax').value = (STATE.params.aliquotaFiscalePct * 100).toFixed(1);
+      document.getElementById('inpStartCash').value = STATE.params.cassaIniziale;
+      document.getElementById('inpMinCash').value = STATE.params.sogliaCassaMinima;
+      if (reRender) renderBudgetSimulation();
+    }
+
+    function renderBudgetSimulation() {
+      if (!STATE) return;
+      const gPct = (Number(document.getElementById('sldGrowth').value) || 0) / 100;
+      const tPct = (Number(document.getElementById('sldTax').value) || 0) / 100;
+      const startCashInput = Number(document.getElementById('inpStartCash').value) || 0;
+      const minCash = Number(document.getElementById('inpMinCash').value) || 0;
+
+      document.getElementById('lblGrowth').textContent = (gPct>=0?'+':'') + fmtPct(gPct);
+      document.getElementById('lblTax').textContent = fmtPct(tPct);
+      document.getElementById('lblStartCash').textContent = fmtEur(startCashInput);
+      document.getElementById('lblMinCash').textContent = fmtEur(minCash);
+
+      // Ricalcola istantaneamente lato client usando i pesi di stagionalità e i valori reali
+      const { model } = STATE;
+      const deltaStartCash = startCashInput - STATE.params.cassaIniziale;
+      const simStartTarget = model.cassaInizialeTarget + deltaStartCash;
+      const simBudgetTot = model.runRateBaseYear * (1 + gPct);
+
+      let cum = simStartTarget;
+      const rows = model.budgetRows.map(r => {
+        const ricBud = simBudgetTot * r.quotaPct;
+        const gap = ricBud - r.giaContrattualizzatiDal;
+        const totEnt = ricBud + r.altreEntrateProgetti;
+        const totUsc = r.costiRicorrenti + r.speseProgetti;
+        const marg = totEnt - totUsc;
+        const tax = marg > 0 ? marg * tPct : 0;
+        const net = marg - tax;
+        cum += net;
+        return { ...r, ricBud, gap, totEnt, totUsc, marg, tax, net, cum };
+      });
+
+      const sumK = k => rows.reduce((a,r)=>a+r[k],0);
+      const totEnt = sumK('totEnt'), totUsc = sumK('totUsc'), totTax = sumK('tax'), totNet = sumK('net');
+      const endCash = rows[11].cum;
+
+      document.getElementById('budKpiGrid').innerHTML = [
+        { label: `Budget Ricavi ${model.targetYear} (DAL)`, val: fmtEur(simBudgetTot), meta: `Run-Rate ${model.baseYear}: ${fmtEur(model.runRateBaseYear)}` },
+        { label: 'Totale Uscite Previste', val: fmtEur(totUsc), meta: `Ricorrenti ${fmtEur(model.recAnnualTotal)} + Progetti` },
+        { label: 'Flusso Netto Annuo Previs.', val: fmtEur(totNet), meta: `Tasse stimate: ${fmtEur(totTax)}` },
+        { label: `Cassa Cumulata Fine ${model.targetYear}`, val: fmtEur(endCash), meta: `<span class="badge ${endCash>=minCash?'badge-green':'badge-red'}">${endCash>=minCash?'Sopra soglia':'Sotto soglia'}</span>` }
+      ].map(k => `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-val num">${k.val}</div><div class="kpi-meta">${k.meta}</div></div>`).join('');
+
+      destroyChart('budget');
+      CHARTS.budget = new Chart(document.getElementById('chartBudget'), {
+        type: 'bar',
+        data: {
+          labels: MESI_BR,
+          datasets: [
+            { label: `Entrate Budget ${model.targetYear}`, data: rows.map(r=>r.totEnt), backgroundColor: 'rgba(37,99,235,.78)', borderRadius: 4 },
+            { label: `Uscite Previste`, data: rows.map(r=>r.totUsc), backgroundColor: 'rgba(220,38,38,.78)', borderRadius: 4 },
+            { label: `Comp. Già Contrattualizzata`, data: rows.map(r=>r.compContrattualizzata), type: 'line', borderColor: '#059669', backgroundColor: '#059669', borderWidth: 2.5, tension: .3 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtEur2(c.parsed.y)}` } } },
+          scales: { y: { ticks: { callback: v => fmtEur(v) } } }
+        }
+      });
+
+      document.getElementById('tblBudget').innerHTML = `
+        <thead><tr>
+          <th>Mese</th><th class="text-right">Stag. %</th><th class="text-right">Bud. Ric.</th>
+          <th class="text-right">Già Contr.</th><th class="text-right">Gap Vendite</th><th class="text-right">Comp. Contr.</th>
+          <th class="text-right">Progetti E.</th><th class="text-right">Costi Ric.</th><th class="text-right">Progetti U.</th>
+          <th class="text-right">Marg. Op.</th><th class="text-right">Tasse</th><th class="text-right">Flusso Netto</th><th class="text-right">Cumulata</th>
+        </tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr>
+            <td><strong>${r.meseNome}</strong></td>
+            <td class="text-right num">${fmtPct(r.quotaPct, 2)}</td>
+            <td class="text-right num">${fmtEur(r.ricBud)}</td>
+            <td class="text-right num">${fmtEur(r.giaContrattualizzatiDal)}</td>
+            <td class="text-right num text-muted">${fmtEur(r.gap)}</td>
+            <td class="text-right num text-green">${fmtEur(r.compContrattualizzata)}</td>
+            <td class="text-right num">${fmtEur(r.altreEntrateProgetti)}</td>
+            <td class="text-right num">${fmtEur(r.costiRicorrenti)}</td>
+            <td class="text-right num">${fmtEur(r.speseProgetti)}</td>
+            <td class="text-right num ${r.marg>=0?'text-green':'text-red'}"><strong>${fmtEur(r.marg)}</strong></td>
+            <td class="text-right num text-muted">${fmtEur(r.tax)}</td>
+            <td class="text-right num ${r.net>=0?'text-green':'text-red'}"><strong>${fmtEur(r.net)}</strong></td>
+            <td class="text-right num"><strong>${fmtEur(r.cum)}</strong></td>
+          </tr>`).join('')}
+          <tr class="row-total">
+            <td>Totale ${model.targetYear}</td><td class="text-right num">100,00%</td>
+            <td class="text-right num">${fmtEur(sumK('ricBud'))}</td>
+            <td class="text-right num">${fmtEur(sumK('giaContrattualizzatiDal'))}</td>
+            <td class="text-right num">${fmtEur(sumK('gap'))}</td>
+            <td class="text-right num">${fmtEur(sumK('compContrattualizzata'))}</td>
+            <td class="text-right num">${fmtEur(sumK('altreEntrateProgetti'))}</td>
+            <td class="text-right num">${fmtEur(sumK('costiRicorrenti'))}</td>
+            <td class="text-right num">${fmtEur(sumK('speseProgetti'))}</td>
+            <td class="text-right num">${fmtEur(sumK('marg'))}</td>
+            <td class="text-right num">${fmtEur(totTax)}</td>
+            <td class="text-right num">${fmtEur(totNet)}</td>
+            <td class="text-right num">${fmtEur(endCash)}</td>
+          </tr>
+        </tbody>`;
+    }
+
+    async function saveBudgetParams() {
+      const payload = {
+        cassaIniziale: Number(document.getElementById('inpStartCash').value) || 0,
+        crescitaBudgetPct: (Number(document.getElementById('sldGrowth').value) || 0) / 100,
+        aliquotaFiscalePct: (Number(document.getElementById('sldTax').value) || 0) / 100,
+        sogliaCassaMinima: Number(document.getElementById('inpMinCash').value) || 0,
+        targetYear: Number(document.getElementById('budTargetYear').value) || 2027
+      };
+      try {
+        const data = await runGas('saveConfigParams', [payload], 'Salvataggio parametri e ricalcolo Budget...');
+        applyData(data);
+        toast('Parametri e Budget salvati nel foglio Google!', 'success');
+      } catch (err) {
+        toast('Errore salvataggio: ' + (err.message || err), 'error');
+      }
+    }
+
+    /* ================= MODALI CRUD: MOVIMENTI ================= */
+    function openMovementModal() {
+      document.getElementById('movModalTitle').textContent = 'Nuovo Movimento di Cassa';
+      document.getElementById('mId').value = '';
+      document.getElementById('mRicRef').value = '';
+      document.getElementById('mData').value = new Date().toISOString().slice(0,10);
+      document.getElementById('mTipo').value = 'Uscita';
+      document.getElementById('mCat').value = '';
+      document.getElementById('mImporto').value = '';
+      document.getElementById('mDesc').value = '';
+      document.getElementById('mControparte').value = '';
+      document.getElementById('mProj').value = '';
+      document.getElementById('mMetodo').value = '';
+      document.getElementById('mStato').value = 'Pagato';
+      document.getElementById('mNote').value = '';
+      openModal('modalMovement');
+    }
+
+    function openMovementForProject(projId, tipo) {
+      openMovementModal();
+      document.getElementById('mProj').value = String(projId);
+      document.getElementById('mTipo').value = tipo;
+      document.getElementById('mCat').value = 'Progetti / Investimenti';
+      document.getElementById('movModalTitle').textContent = `Nuova ${tipo} per Progetto #${projId}`;
+    }
+
+    function editMovement(id) {
+      const m = STATE.movements.find(x => Number(x.id) === Number(id));
+      if (!m) return;
+      document.getElementById('movModalTitle').textContent = `Modifica Movimento #${m.id}`;
+      document.getElementById('mId').value = m.id;
+      document.getElementById('mRicRef').value = m.ricorrenteRef || '';
+      document.getElementById('mData').value = m.data;
+      document.getElementById('mTipo').value = m.tipo;
+      document.getElementById('mCat').value = m.categoria;
+      document.getElementById('mImporto').value = m.importo;
+      document.getElementById('mDesc').value = m.descrizione;
+      document.getElementById('mControparte').value = m.controparte;
+      document.getElementById('mProj').value = m.idProgetto || '';
+      document.getElementById('mMetodo').value = m.metodoPagamento || '';
+      document.getElementById('mStato').value = m.statoPagamento || 'Pagato';
+      document.getElementById('mNote').value = m.note || '';
+      openModal('modalMovement');
+    }
+
+    async function submitMovement() {
+      const imp = parseFloat(document.getElementById('mImporto').value);
+      if (!document.getElementById('mData').value || isNaN(imp) || imp <= 0) {
+        toast('Inserisci una data valida e un importo maggiore di zero.', 'error'); return;
+      }
+      const item = {
+        id: document.getElementById('mId').value || null,
+        ricorrenteRef: document.getElementById('mRicRef').value || '',
+        data: document.getElementById('mData').value,
+        tipo: document.getElementById('mTipo').value,
+        categoria: document.getElementById('mCat').value || 'Altro',
+        importo: imp,
+        descrizione: document.getElementById('mDesc').value,
+        controparte: document.getElementById('mControparte').value,
+        idProgetto: document.getElementById('mProj').value,
+        metodoPagamento: document.getElementById('mMetodo').value,
+        statoPagamento: document.getElementById('mStato').value,
+        note: document.getElementById('mNote').value,
+        targetYear: STATE.meta.targetYear
+      };
+      try {
+        const data = await runGas('saveCashMovement', [item], 'Salvataggio movimento in Google Sheets...');
+        closeModal('modalMovement');
+        applyData(data);
+        toast('Movimento salvato e totali ricalcolati!', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    async function removeMovement(id) {
+      if (!confirm(`Eliminare il movimento #${id} dal foglio Google?`)) return;
+      try {
+        const data = await runGas('deleteCashMovement', [id, STATE.meta.targetYear], 'Eliminazione movimento...');
+        applyData(data);
+        toast('Movimento eliminato.', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    /* ================= MODALI CRUD: COSTI RICORRENTI ================= */
+    function previewRecurringImpact() {
+      const imp = parseFloat(document.getElementById('rImp').value) || 0;
+      const freq = document.getElementById('rFreq').value;
+      const start = parseInt(document.getElementById('rMese').value, 10) || 1;
+      const att = document.getElementById('rAttivo').value === 'true';
+      if (!att || imp <= 0) { document.getElementById('rPreview').textContent = '€ 0,00 / anno'; return; }
+      let hits = 0;
+      if (freq === 'Mensile') hits = 13 - start;
+      else if (freq === 'Bimestrale') for (let m=start;m<=12;m+=2) hits++;
+      else if (freq === 'Trimestrale') for (let m=start;m<=12;m+=3) hits++;
+      else if (freq === 'Semestrale') for (let m=start;m<=12;m+=6) hits++;
+      else hits = 1;
+      const ann = imp * hits;
+      document.getElementById('rPreview').textContent = `${fmtEur2(ann)}/anno (${hits} scad. • ${fmtEur2(ann/12)}/mese)`;
+    }
+
+    function openRecurringModal() {
+      document.getElementById('recModalTitle').textContent = 'Nuovo Costo Ricorrente';
+      document.getElementById('rId').value = '';
+      document.getElementById('rVoce').value = '';
+      document.getElementById('rCat').value = '';
+      document.getElementById('rForn').value = '';
+      document.getElementById('rImp').value = '';
+      document.getElementById('rFreq').value = 'Mensile';
+      document.getElementById('rMese').value = '1';
+      document.getElementById('rGiorno').value = '1';
+      document.getElementById('rAttivo').value = 'true';
+      document.getElementById('rNote').value = '';
+      previewRecurringImpact();
+      openModal('modalRecurring');
+    }
+
+    function editRecurring(id) {
+      const c = STATE.recurring.find(x => Number(x.id) === Number(id));
+      if (!c) return;
+      document.getElementById('recModalTitle').textContent = `Modifica Costo #${c.id}`;
+      document.getElementById('rId').value = c.id;
+      document.getElementById('rVoce').value = c.voce;
+      document.getElementById('rCat').value = c.categoria;
+      document.getElementById('rForn').value = c.fornitore;
+      document.getElementById('rImp').value = c.importo;
+      document.getElementById('rFreq').value = c.frequenza;
+      document.getElementById('rMese').value = c.meseInizio;
+      document.getElementById('rGiorno').value = c.giornoAddebito;
+      document.getElementById('rAttivo').value = c.attivo ? 'true' : 'false';
+      document.getElementById('rNote').value = c.note || '';
+      previewRecurringImpact();
+      openModal('modalRecurring');
+    }
+
+    async function submitRecurring() {
+      const voce = document.getElementById('rVoce').value.trim();
+      const imp = parseFloat(document.getElementById('rImp').value);
+      if (!voce || isNaN(imp) || imp <= 0) { toast('Inserisci voce e importo valido.', 'error'); return; }
+      const item = {
+        id: document.getElementById('rId').value || null,
+        voce, categoria: document.getElementById('rCat').value || 'Altro',
+        fornitore: document.getElementById('rForn').value,
+        importo: imp,
+        frequenza: document.getElementById('rFreq').value,
+        meseInizio: parseInt(document.getElementById('rMese').value, 10) || 1,
+        giornoAddebito: parseInt(document.getElementById('rGiorno').value, 10) || 1,
+        attivo: document.getElementById('rAttivo').value === 'true',
+        note: document.getElementById('rNote').value,
+        targetYear: STATE.meta.targetYear
+      };
+      try {
+        const data = await runGas('saveRecurringCost', [item], 'Salvataggio costo ricorrente...');
+        closeModal('modalRecurring');
+        applyData(data);
+        toast('Costo ricorrente salvato e fogli aggiornati!', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    async function toggleRecurringActive(id) {
+      const c = STATE.recurring.find(x => Number(x.id) === Number(id));
+      if (!c) return;
+      try {
+        const data = await runGas('saveRecurringCost', [{ ...c, attivo: !c.attivo, targetYear: STATE.meta.targetYear }], 'Aggiornamento stato...');
+        applyData(data);
+        toast(`Voce "${c.voce}" ${!c.attivo ? 'attivata':'sospesa'}.`, 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    async function removeRecurring(id) {
+      if (!confirm(`Eliminare il costo ricorrente #${id}?`)) return;
+      try {
+        const data = await runGas('deleteRecurringCost', [id, STATE.meta.targetYear], 'Eliminazione...');
+        applyData(data);
+        toast('Costo ricorrente eliminato.', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    /* ================= MODALI CRUD: PROGETTI ================= */
+    function previewProjectSaldo() {
+      const e = parseFloat(document.getElementById('pBudEnt').value) || 0;
+      const s = parseFloat(document.getElementById('pBudSpe').value) || 0;
+      const diff = e - s;
+      const el = document.getElementById('pPreview');
+      el.textContent = (diff>=0?'+':'') + fmtEur2(diff);
+      el.style.color = diff >= 0 ? 'var(--success)' : 'var(--danger)';
+    }
+
+    function openProjectModal() {
+      document.getElementById('projModalTitle').textContent = 'Nuovo Progetto';
+      document.getElementById('pId').value = '';
+      document.getElementById('pNome').value = '';
+      document.getElementById('pResp').value = '';
+      document.getElementById('pStato').value = 'In Corso';
+      document.getElementById('pInizio').value = '2027-01-01';
+      document.getElementById('pFine').value = '2027-01-31';
+      document.getElementById('pMeseImp').value = '1';
+      document.getElementById('pBudEnt').value = '0';
+      document.getElementById('pBudSpe').value = '0';
+      document.getElementById('pNote').value = '';
+      previewProjectSaldo();
+      openModal('modalProject');
+    }
+
+    function editProject(id) {
+      const p = STATE.projects.find(x => String(x.id) === String(id));
+      if (!p) return;
+      document.getElementById('projModalTitle').textContent = `Modifica Progetto #${p.id}`;
+      document.getElementById('pId').value = p.id;
+      document.getElementById('pNome').value = p.nome;
+      document.getElementById('pResp').value = p.responsabile;
+      document.getElementById('pStato').value = p.stato;
+      document.getElementById('pInizio').value = p.dataInizio;
+      document.getElementById('pFine').value = p.dataFine;
+      document.getElementById('pMeseImp').value = p.meseImputazione;
+      document.getElementById('pBudEnt').value = p.budgetEntrate;
+      document.getElementById('pBudSpe').value = p.budgetSpese;
+      document.getElementById('pNote').value = p.note;
+      previewProjectSaldo();
+      openModal('modalProject');
+    }
+
+    async function submitProject() {
+      const nome = document.getElementById('pNome').value.trim();
+      if (!nome) { toast('Inserisci il nome del progetto.', 'error'); return; }
+      const item = {
+        id: document.getElementById('pId').value || '',
+        nome,
+        responsabile: document.getElementById('pResp').value,
+        stato: document.getElementById('pStato').value,
+        dataInizio: document.getElementById('pInizio').value,
+        dataFine: document.getElementById('pFine').value,
+        meseImputazione: parseInt(document.getElementById('pMeseImp').value, 10) || 1,
+        budgetEntrate: parseFloat(document.getElementById('pBudEnt').value) || 0,
+        budgetSpese: parseFloat(document.getElementById('pBudSpe').value) || 0,
+        note: document.getElementById('pNote').value,
+        targetYear: STATE.meta.targetYear
+      };
+      try {
+        const data = await runGas('saveProject', [item], 'Salvataggio progetto...');
+        closeModal('modalProject');
+        applyData(data);
+        toast('Progetto salvato e Budget/Cassa ricalcolati!', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    async function removeProject(id) {
+      if (!confirm(`Eliminare il progetto #${id}? I movimenti cassa restano salvati nel registro.`)) return;
+      try {
+        const data = await runGas('deleteProject', [id, STATE.meta.targetYear], 'Eliminazione progetto...');
+        applyData(data);
+        toast('Progetto eliminato.', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    /* ================= IMPORT CSV ================= */
+    function openCsvModal() {
+      PENDING_CSV_TEXT = '';
+      document.getElementById('csvFileInput').value = '';
+      document.getElementById('csvPreviewBox').style.display = 'none';
+      document.getElementById('btnConfirmCsv').disabled = true;
+      openModal('modalCsv');
+    }
+
+    function handleCsvFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        PENDING_CSV_TEXT = e.target.result || '';
+        const lines = PENDING_CSV_TEXT.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+        const head = lines[0] || '';
+        const delim = (head.split(';').length >= head.split(',').length) ? ';' : ',';
+        const cols = head.split(delim).length;
+        document.getElementById('csvPreviewBox').style.display = 'block';
+        document.getElementById('csvPreviewBox').innerHTML =
+          `<strong>File pronto:</strong> ${esc(file.name)}<br>Righe dati rilevate: <strong>${Math.max(0, lines.length - 1).toLocaleString('it-IT')}</strong> • Colonne: <strong>${cols}</strong> • Delimitatore: <code>${delim}</code>`;
+        document.getElementById('btnConfirmCsv').disabled = lines.length < 2;
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    async function submitCsvImport() {
+      if (!PENDING_CSV_TEXT) return;
+      const mode = document.getElementById('csvMode').value;
+      try {
+        const res = await runGas('importCsvRows', [PENDING_CSV_TEXT, mode, STATE.meta.targetYear], 'Importazione CSV sicura e ricalcolo completo...');
+        closeModal('modalCsv');
+        applyData(res.data);
+        toast(`Importate ${res.importedCount.toLocaleString('it-IT')} righe (${res.skippedCount} saltate). Fogli ricalcolati!`, 'success');
+      } catch (err) { toast('Errore import CSV: ' + (err.message || err), 'error'); }
+    }
+
+    /* ================= GENERA RICORRENTI & SETTINGS ================= */
+    function openGenRecurringModal() {
+      document.getElementById('gAnno').value = new Date().getFullYear() >= 2026 ? new Date().getFullYear() : 2027;
+      document.getElementById('gMese').value = String(new Date().getMonth() + 1);
+      openModal('modalGenRec');
+    }
+
+    async function submitGenRecurring() {
+      const anno = parseInt(document.getElementById('gAnno').value, 10) || 2027;
+      const mese = parseInt(document.getElementById('gMese').value, 10) || 1;
+      const stato = document.getElementById('gStato').value;
+      try {
+        const res = await runGas('generaMovimentiDaRicorrenti', [anno, mese, stato, STATE.meta.targetYear], 'Generazione scadenze...');
+        closeModal('modalGenRec');
+        applyData(res.data);
+        toast(`Creati ${res.createdCount} movimenti per ${MESI_IT[mese-1]} ${anno}!`, 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+
+    function openSettingsModal() {
+      if (!STATE) return;
+      document.getElementById('sStartCash').value = STATE.params.cassaIniziale;
+      document.getElementById('sMinCash').value = STATE.params.sogliaCassaMinima;
+      document.getElementById('sGrowth').value = (STATE.params.crescitaBudgetPct * 100).toFixed(1);
+      document.getElementById('sTax').value = (STATE.params.aliquotaFiscalePct * 100).toFixed(1);
+      openModal('modalSettings');
+    }
+
+    async function submitSettings() {
+      const payload = {
+        cassaIniziale: Number(document.getElementById('sStartCash').value) || 0,
+        sogliaCassaMinima: Number(document.getElementById('sMinCash').value) || 0,
+        crescitaBudgetPct: (Number(document.getElementById('sGrowth').value) || 0) / 100,
+        aliquotaFiscalePct: (Number(document.getElementById('sTax').value) || 0) / 100,
+        targetYear: STATE.meta.targetYear
+      };
+      try {
+        const data = await runGas('saveConfigParams', [payload], 'Aggiornamento parametri...');
+        closeModal('modalSettings');
+        applyData(data);
+        toast('Parametri salvati!', 'success');
+      } catch (err) { toast('Errore: ' + (err.message || err), 'error'); }
+    }
+  </script>
+</body>
+</html>
