@@ -1,5 +1,25 @@
 /**
  * ============================================================================
+ * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT
+ * ============================================================================
+ * Sincronizzazione bidirezionale tra la Web App e il Google Sheet database:
+ *   - Import CSV            (export gestionale lista-abbonamenti-*.csv)
+ *   - Movimenti Cassa       (entrate/uscite reali e previste, link a progetti/ricorrenti)
+ *   - Costi Ricorrenti      (riga 2 = totali, righe 3+ = voci ricorrenti)
+ *   - Progetti              (riga 2 = totali, righe 3+ = progetti con P&L)
+ *   - Dashboard KPI         (parametri configurabili + audit + riepilogo KPI)
+ *   - Budget 2027           (budget previsionale anno successivo con stagionalità)
+ *   - Flusso Cassa CE       (mensile 2025-2027: Cassa vs Competenza Pro-Rata)
+ *   - Matrice Stagionalità  (mese x anno 2018-2027, DAL e Competenza)
+ *   - Ricavi Storici CSV    (riepilogo annuale, categorie, top abbonamenti, scadenze)
+ *
+ * Nota locale: forza Europe/Rome per evitare slittamenti UTC sulle date.
+ * Nota CSV: l'importer integrato nella Web App scrive VALORE come numero puro
+ *           (formato 0.00), evitando la corruzione "PT120H00M00.000S" causata
+ *           dal caricamento manuale con separatore decimale italiano.
+ */
+/**
+ * ============================================================================
  * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT (v2)
  * ============================================================================
  * Versione ottimizzata per dataset reali (~10.000 righe Import CSV, ~1.000
