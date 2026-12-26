@@ -1,33 +1,45 @@
 /**
  * ============================================================================
- * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT
+ * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT (v2)
  * ============================================================================
- * Sincronizzazione bidirezionale tra la Web App e il Google Sheet database:
- *   - Import CSV            (export gestionale lista-abbonamenti-*.csv)
- *   - Movimenti Cassa       (entrate/uscite reali e previste, link a progetti/ricorrenti)
- *   - Costi Ricorrenti      (riga 2 = totali, righe 3+ = voci ricorrenti)
- *   - Progetti              (riga 2 = totali, righe 3+ = progetti con P&L)
- *   - Dashboard KPI         (parametri configurabili + audit + riepilogo KPI)
- *   - Budget 2027           (budget previsionale anno successivo con stagionalità)
- *   - Flusso Cassa CE       (mensile 2025-2027: Cassa vs Competenza Pro-Rata)
- *   - Matrice Stagionalità  (mese x anno 2018-2027, DAL e Competenza)
- *   - Ricavi Storici CSV    (riepilogo annuale, categorie, top abbonamenti, scadenze)
+ * Versione ottimizzata per dataset reali (~10.000 righe Import CSV, ~1.000
+ * righe Movimenti Cassa) con sincronizzazione 100% SINCRONA verso i fogli
+ * Google di riepilogo (compatibile con eventuali formule esterne).
  *
- * Nota locale: forza Europe/Rome per evitare slittamenti UTC sulle date.
- * Nota CSV: l'importer integrato nella Web App scrive VALORE come numero puro
- *           (formato 0.00), evitando la corruzione "PT120H00M00.000S" causata
- *           dal caricamento manuale con separatore decimale italiano.
+ * Principali ottimizzazioni v2:
+ *   1. Cache chunkata dedicata al solo Import CSV (TTL 6h, verifica lastRow):
+ *      evita la doppia rianalisi delle ~10.000 righe a ogni modifica CRUD e
+ *      risolve il bug della cache silente (<95 KB) sul payload completo.
+ *   2. Memoizzazione per esecuzione di Spreadsheet, mappa fogli (1 sola
+ *      chiamata getSheets()) e normalizzazioni testo.
+ *   3. Date/pro-rata in aritmetica intera pura JS (Howard Hinnant): zero
+ *      chiamate Utilities.formatDate() nei loop e zero allocazioni Date.
+ *   4. Letture singole per foglio database + aggiornamento in memoria +
+ *      scritture selettive dei soli fogli dipendenti (niente clearContents()
+ *      né setNumberFormat() ridondanti a ogni salvataggio).
+ *   5. Costi ricorrenti applicati SOLO dal 2026 in poi nel modello finanziario.
+ *   6. Piena retrocompatibilità con l'Index.html esistente (+ supporto
+ *      opzionale `omitCsv` per payload ultra-leggeri nella nuova UI).
+ *
+ * Nota importante: verificare in Apps Script -> Impostazioni progetto che il
+ * Fuso orario sia impostato su "Europe/Rome".
  */
 
 const DASH_CONFIG = {
   TIMEZONE: 'Europe/Rome',
-  CACHE_KEY_PREFIX: 'gym_dash_v1_',
-  CACHE_TTL_SEC: 300, // 5 minuti (invalidata automaticamente a ogni modifica)
+  CACHE_KEY_PREFIX: 'gym_dash_v2_',
+  CSV_CACHE_BASE: 'gym_csv_v2',
+  CSV_CACHE_TTL_SEC: 21600, // 6 ore (invalidata su modifica Import CSV o sync manuale)
+  CACHE_CHUNK_CHARS: 40000, // margine sicuro sotto 100 KB UTF-8 per singola chiave CacheService
+  MAX_FUTURE_AUDIT_ITEMS: 20,
+  MAX_BEYOND_2027_ITEMS: 50,
   DEFAULT_TAX_RATE: 0.24,
   DEFAULT_GROWTH_RATE: 0.10,
   DEFAULT_MIN_CASH_ALERT: 5000,
   DEFAULT_STARTING_CASH: 0,
   SEASONALITY_YEARS: [2022, 2023, 2024, 2025],
+  RECURRING_START_YEAR: 2026, // Confermato: costi ricorrenti applicati solo dal 2026 in poi
+  FLOW_START_YEAR: 2025,
   DEFAULT_TARGET_YEAR: 2027,
   DEFAULT_BASE_YEAR: 2026
 };
@@ -64,6 +76,14 @@ const CATEGORIE_ABB_ORDER = [
   'Altro / Programmi'
 ];
 
+const DAYS_IN_MONTH_NON_LEAP = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/* Cache in-memory valida per la singola esecuzione GAS */
+let _SS_CACHE = null;
+let _SHEETS_MAP_CACHE = null;
+let _NORM_CACHE = {};
+let _NORM_CACHE_SIZE = 0;
+
 /* ============================================================================
  * 1. ENTRY POINT WEB APP & MENU GOOGLE SHEETS
  * ============================================================================ */
@@ -80,25 +100,33 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('📊 Dashboard Palestra')
     .addItem('Ricalcola tutti i fogli riepilogo', 'syncAllSummarySheets')
-    .addItem('Svuota cache dashboard', 'clearDashboardCache')
+    .addItem('Svuota cache dashboard (incluso CSV)', 'clearAllCaches')
     .addSeparator()
     .addItem('Apri link Web App (istruzioni)', 'showWebAppHelp_')
     .addToUi();
 }
 
 /**
- * Trigger installabile o semplice: invalida la cache quando l'utente modifica
- * manualmente i fogli database in Google Sheets.
+ * Invalida la cache quando l'utente modifica manualmente i fogli database.
+ * La cache pesante di Import CSV viene svuotata SOLO se viene toccato Import CSV.
  */
 function onEdit(e) {
   try {
     if (!e || !e.range) return;
     const sheetName = normalizeKey_(e.range.getSheet().getName());
-    const watched = [
-      'importcsv', 'movimenticassa', 'costiricorrenti',
-      'progetti', 'dashboardkpi', 'budget2027'
-    ];
-    if (watched.indexOf(sheetName) !== -1) {
+    if (sheetName === 'importcsv') {
+      clearCsvCache_();
+      clearDashboardCache();
+      return;
+    }
+    const watched = {
+      movimenticassa: true,
+      costiricorrenti: true,
+      progetti: true,
+      dashboardkpi: true,
+      budget2027: true
+    };
+    if (watched[sheetName]) {
       clearDashboardCache();
     }
   } catch (err) {
@@ -107,7 +135,7 @@ function onEdit(e) {
 }
 
 function autorizzaERicalcola() {
-  return syncAllSummarySheets();
+  return syncAllSummarySheets(DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
 }
 
 function showWebAppHelp_() {
@@ -119,21 +147,29 @@ function showWebAppHelp_() {
 }
 
 /* ============================================================================
- * 2. UTILITÀ DI NORMALIZZAZIONE, PARSING E ACCESSO AI FOGLI
+ * 2. UTILITÀ DI NORMALIZZAZIONE, CACHE, DATE PURI JS E ACCESSO AI FOGLI
  * ============================================================================ */
 
 function normalizeKey_(str) {
-  return String(str || '')
+  if (str === null || str === undefined || str === '') return '';
+  const raw = typeof str === 'string' ? str : String(str);
+  const cached = _NORM_CACHE[raw];
+  if (cached !== undefined) return cached;
+  const norm = raw
     .toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]/g, '');
+  if (_NORM_CACHE_SIZE < 4000) {
+    _NORM_CACHE[raw] = norm;
+    _NORM_CACHE_SIZE++;
+  }
+  return norm;
 }
 
-let _SS_CACHE = null;
-let _SHEETS_MAP_CACHE = null;
-
 function getSpreadsheet_() {
-  if (!_SS_CACHE) _SS_CACHE = SpreadsheetApp.getActiveSpreadsheet();
+  if (!_SS_CACHE) {
+    _SS_CACHE = SpreadsheetApp.getActiveSpreadsheet();
+  }
   return _SS_CACHE;
 }
 
@@ -159,25 +195,72 @@ function getSheetFlex_(aliasKey, createIfMissing) {
   return null;
 }
 
-function formatIsoDate_(d) {
-  if (!d) return '';
-  const y = d.getFullYear();
-  const m = d.getMonth() + 1;
-  const day = d.getDate();
-  return y + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
-}
-
 function clearDashboardCache() {
   try {
     const cache = CacheService.getScriptCache();
-    const keys = [];
+    const keys = [
+      DASH_CONFIG.CACHE_KEY_PREFIX + 'payload_default',
+      'gym_dash_v1_payload_default'
+    ];
     for (let y = 2024; y <= 2030; y++) {
       keys.push(DASH_CONFIG.CACHE_KEY_PREFIX + 'payload_' + y);
+      keys.push('gym_dash_v1_payload_' + y);
     }
-    keys.push(DASH_CONFIG.CACHE_KEY_PREFIX + 'payload_default');
     cache.removeAll(keys);
   } catch (e) {}
   return { ok: true };
+}
+
+function clearCsvCache_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const metaRaw = cache.get(DASH_CONFIG.CSV_CACHE_BASE + '_meta');
+    const metaCount = metaRaw ? (parseInt(metaRaw, 10) || 0) : 0;
+    const keys = [DASH_CONFIG.CSV_CACHE_BASE + '_meta'];
+    const limit = Math.max(metaCount, 12);
+    for (let i = 0; i < limit; i++) {
+      keys.push(DASH_CONFIG.CSV_CACHE_BASE + '_' + i);
+    }
+    cache.removeAll(keys);
+  } catch (e) {}
+  return { ok: true };
+}
+
+function clearAllCaches() {
+  clearCsvCache_();
+  clearDashboardCache();
+  return { ok: true };
+}
+
+function putChunkedCache_(cache, baseKey, obj, ttlSec) {
+  const str = JSON.stringify(obj);
+  const chunkSize = DASH_CONFIG.CACHE_CHUNK_CHARS;
+  const n = Math.ceil(str.length / chunkSize);
+  if (n > 80) return false; // salvaguardia limiti ScriptCache
+  const entries = {};
+  for (let i = 0; i < n; i++) {
+    entries[baseKey + '_' + i] = str.slice(i * chunkSize, (i + 1) * chunkSize);
+  }
+  entries[baseKey + '_meta'] = String(n);
+  cache.putAll(entries, ttlSec);
+  return true;
+}
+
+function getChunkedCache_(cache, baseKey) {
+  const meta = cache.get(baseKey + '_meta');
+  if (!meta) return null;
+  const n = parseInt(meta, 10);
+  if (!n || n < 1) return null;
+  const keys = [];
+  for (let i = 0; i < n; i++) keys.push(baseKey + '_' + i);
+  const parts = cache.getAll(keys);
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    const chunk = parts[keys[i]];
+    if (chunk === undefined || chunk === null) return null;
+    out += chunk;
+  }
+  return JSON.parse(out);
 }
 
 function round2_(n) {
@@ -186,6 +269,120 @@ function round2_(n) {
 
 function round4_(n) {
   return Math.round((Number(n) || 0) * 10000) / 10000;
+}
+
+function isLeapYear_(y) {
+  return (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0));
+}
+
+function daysInMonth_(y, m) {
+  if (m === 2) return isLeapYear_(y) ? 29 : 28;
+  return DAYS_IN_MONTH_NON_LEAP[m] || 30;
+}
+
+/**
+ * Converte una data gregoriana (y, m 1..12, d 1..31) in intero giorni da 1970-01-01.
+ * Algoritmo esatto di Howard Hinnant: O(1), zero allocazioni, immune a DST/timezone.
+ */
+function daysFromCivil_(y, m, d) {
+  const yy = m <= 2 ? y - 1 : y;
+  const era = Math.floor(yy / 400);
+  const yoe = yy - era * 400;
+  const mp = m > 2 ? m - 3 : m + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function formatIsoYMD_(y, m, d) {
+  return y + '-' + (m < 10 ? '0' + m : m) + '-' + (d < 10 ? '0' + d : d);
+}
+
+/**
+ * Formatta un oggetto Date come YYYY-MM-DD in JS puro (evita il bridge Java lento
+ * di Utilities.formatDate()). Richiede fuso orario progetto = Europe/Rome.
+ */
+function formatIsoDate_(d) {
+  if (!d) return '';
+  return formatIsoYMD_(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+function makeDateParts_(y, m, d) {
+  if (y <= 1900 || y >= 2200 || m < 1 || m > 12 || d < 1 || d > daysInMonth_(y, m)) {
+    return null;
+  }
+  return {
+    y: y,
+    m: m,
+    d: d,
+    dayNum: daysFromCivil_(y, m, d),
+    iso: formatIsoYMD_(y, m, d)
+  };
+}
+
+/**
+ * Parser data ad alte prestazioni senza allocazioni Date superflue.
+ * Restituisce { y, m (1..12), d (1..31), dayNum, iso } oppure null.
+ */
+function parseDateParts_(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'object') {
+    if (raw instanceof Date) {
+      const t = raw.getTime();
+      if (isNaN(t)) return null;
+      const y = raw.getFullYear();
+      if (y <= 1900) return null;
+      return makeDateParts_(y, raw.getMonth() + 1, raw.getDate());
+    }
+    return null;
+  }
+  const s = (typeof raw === 'string' ? raw : String(raw)).trim();
+  if (!s) return null;
+
+  // Fast-path YYYY-MM-DD / YYYY/MM/DD
+  if (s.length >= 10) {
+    const c4 = s.charCodeAt(4);
+    const c7 = s.charCodeAt(7);
+    if ((c4 === 45 || c4 === 47) && (c7 === 45 || c7 === 47)) {
+      const y = Number(s.slice(0, 4));
+      const m = Number(s.slice(5, 7));
+      const d = Number(s.slice(8, 10));
+      if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+        return makeDateParts_(y, m, d);
+      }
+    }
+    // Fast-path DD-MM-YYYY / DD/MM/YYYY
+    const c2 = s.charCodeAt(2);
+    const c5 = s.charCodeAt(5);
+    if ((c2 === 45 || c2 === 47) && (c5 === 45 || c5 === 47)) {
+      const d = Number(s.slice(0, 2));
+      const m = Number(s.slice(3, 5));
+      const y = Number(s.slice(6, 10));
+      if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+        return makeDateParts_(y, m, d);
+      }
+    }
+  }
+
+  // Fallback regex per date con cifre singole (es. 5/3/2026)
+  let match = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (match) return makeDateParts_(Number(match[1]), Number(match[2]), Number(match[3]));
+  match = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+  if (match) return makeDateParts_(Number(match[3]), Number(match[2]), Number(match[1]));
+
+  const parsed = new Date(s);
+  if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) {
+    return makeDateParts_(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
+  }
+  return null;
+}
+
+/**
+ * Compatibilità per chiamanti che richiedono un oggetto Date a mezzanotte locale.
+ */
+function parseDateSafe_(raw) {
+  const p = parseDateParts_(raw);
+  return p ? new Date(p.y, p.m - 1, p.d) : null;
 }
 
 /**
@@ -197,23 +394,24 @@ function parseSmartNumber_(raw, isPercent) {
   if (raw === null || raw === undefined || raw === '') {
     return { val: 0, isCorruptedDuration: false };
   }
-  if (Object.prototype.toString.call(raw) === '[object Date]') {
-    // Google Sheets memorizza le durate/orari come Date (1899-12-30 o 1899-12-31)
-    if (raw.getFullYear() <= 1900) {
-      return { val: NaN, isCorruptedDuration: true };
-    }
-    return { val: NaN, isCorruptedDuration: false };
-  }
   if (typeof raw === 'number') {
     return { val: isNaN(raw) ? 0 : raw, isCorruptedDuration: false };
   }
-  const s = String(raw).trim();
+  if (typeof raw === 'object') {
+    if (raw instanceof Date) {
+      if (raw.getFullYear() <= 1900) {
+        return { val: NaN, isCorruptedDuration: true };
+      }
+      return { val: NaN, isCorruptedDuration: false };
+    }
+    return { val: 0, isCorruptedDuration: false };
+  }
+  const s = (typeof raw === 'string' ? raw : String(raw)).trim();
   if (!s) return { val: 0, isCorruptedDuration: false };
   if (/^PT\d+H/i.test(s) || /^\d{1,4}:\d{2}(:\d{2})?$/.test(s)) {
     return { val: NaN, isCorruptedDuration: true };
   }
   let clean = s.replace(/€|\s/g, '').replace('%', '');
-  // Gestione separatori IT (1.234,56) vs US (1,234.56 o 1234.56)
   if (clean.indexOf(',') !== -1 && clean.indexOf('.') !== -1) {
     if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
       clean = clean.replace(/\./g, '').replace(',', '.');
@@ -232,6 +430,7 @@ function parseSmartNumber_(raw, isPercent) {
 }
 
 function parseNumber_(raw) {
+  if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
   const res = parseSmartNumber_(raw, false);
   return isNaN(res.val) ? 0 : res.val;
 }
@@ -239,6 +438,7 @@ function parseNumber_(raw) {
 function parsePercent_(raw, fallback) {
   if (raw === null || raw === undefined || raw === '') return fallback;
   if (typeof raw === 'number') {
+    if (isNaN(raw)) return fallback;
     return Math.abs(raw) > 1 ? raw / 100 : raw;
   }
   const res = parseSmartNumber_(raw, true);
@@ -247,39 +447,9 @@ function parsePercent_(raw, fallback) {
 
 function isTruthyFlag_(raw) {
   if (raw === true || raw === 1) return true;
+  if (raw === false || raw === 0 || raw === '' || raw === null || raw === undefined) return false;
   const s = normalizeKey_(raw);
   return s === 'si' || s === 'yes' || s === 'true' || s === '1' || s === 'attivo' || s === 'x';
-}
-
-/**
- * Restituisce un oggetto Date a mezzanotte locale (senza problemi di timezone)
- * oppure null se non valida.
- */
-function parseDateSafe_(raw) {
-  if (!raw && raw !== 0) return null;
-  if (Object.prototype.toString.call(raw) === '[object Date]') {
-    if (isNaN(raw.getTime()) || raw.getFullYear() <= 1900) return null;
-    return new Date(raw.getFullYear(), raw.getMonth(), raw.getDate());
-  }
-  const s = String(raw).trim();
-  if (!s) return null;
-  // yyyy-mm-dd o yyyy/mm/dd
-  let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  // dd-mm-yyyy o dd/mm/yyyy
-  m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
-  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-  const parsed = new Date(s);
-  if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) {
-    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-  }
-  return null;
-}
-
-function daysBetweenInclusive_(d0, d1) {
-  const utc0 = Date.UTC(d0.getFullYear(), d0.getMonth(), d0.getDate());
-  const utc1 = Date.UTC(d1.getFullYear(), d1.getMonth(), d1.getDate());
-  return Math.floor((utc1 - utc0) / 86400000) + 1;
 }
 
 function classifyAbbonamento_(nome) {
@@ -295,8 +465,50 @@ function classifyAbbonamento_(nome) {
   return 'Altro / Programmi';
 }
 
+function compareMovementsDesc_(a, b) {
+  if (a.data < b.data) return 1;
+  if (a.data > b.data) return -1;
+  return b.id - a.id;
+}
+
+function computeProjectOutcome_(saldoReale, saldoPrev) {
+  if (saldoReale > 0.005) {
+    return saldoReale >= saldoPrev ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)';
+  }
+  if (saldoReale < -0.005) return 'Negativo / Deficit';
+  if (saldoPrev > 0) return 'In Corso (Sotto Budget)';
+  return 'In Pareggio';
+}
+
+function sumProjectsTotals_(projects) {
+  const tot = {
+    budgetEntrate: 0,
+    budgetSpese: 0,
+    saldoPrevisto: 0,
+    entrateReali: 0,
+    speseReali: 0,
+    saldoReale: 0
+  };
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i];
+    tot.budgetEntrate += p.budgetEntrate;
+    tot.budgetSpese += p.budgetSpese;
+    tot.saldoPrevisto += p.saldoPrevisto;
+    tot.entrateReali += p.entrateReali;
+    tot.speseReali += p.speseReali;
+    tot.saldoReale += p.saldoReale;
+  }
+  tot.budgetEntrate = round2_(tot.budgetEntrate);
+  tot.budgetSpese = round2_(tot.budgetSpese);
+  tot.saldoPrevisto = round2_(tot.saldoPrevisto);
+  tot.entrateReali = round2_(tot.entrateReali);
+  tot.speseReali = round2_(tot.speseReali);
+  tot.saldoReale = round2_(tot.saldoReale);
+  return tot;
+}
+
 /* ============================================================================
- * 3. LETTURA PARAMETRI & FOGLI DATABASE
+ * 3. LETTURA E PARSING DEI FOGLI DATABASE (SINGOLA LETTURA + RIUSO IN MEMORIA)
  * ============================================================================ */
 
 function readConfigParams_() {
@@ -308,8 +520,10 @@ function readConfigParams_() {
   };
   const sh = getSheetFlex_('KPI', false);
   if (!sh) return params;
-  const vals = sh.getDataRange().getValues();
-  for (let i = 0; i < Math.min(vals.length, 20); i++) {
+  const lastRow = sh.getLastRow();
+  if (lastRow < 1) return params;
+  const vals = sh.getRange(1, 1, Math.min(lastRow, 20), 2).getValues();
+  for (let i = 0; i < vals.length; i++) {
     const label = normalizeKey_(vals[i][0]);
     if (label.indexOf('cassainiziale') !== -1) {
       params.cassaIniziale = parseNumber_(vals[i][1]);
@@ -324,13 +538,10 @@ function readConfigParams_() {
   return params;
 }
 
-/**
- * Calcola i 12 importi mensili (array di 12 float) per un costo ricorrente.
- */
 function computeRecurringMonthlySchedule_(importo, frequenza, meseInizio, attivo) {
   const months = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   if (!attivo || !importo) return months;
-  const amt = Number(importo) || 0;
+  const amt = round2_(Number(importo) || 0);
   const start = Math.max(1, Math.min(12, parseInt(meseInizio, 10) || 1));
   const f = normalizeKey_(frequenza);
 
@@ -345,20 +556,13 @@ function computeRecurringMonthlySchedule_(importo, frequenza, meseInizio, attivo
   } else if (f.indexOf('ann') !== -1 || f.indexOf('unatantum') !== -1 || f.indexOf('spot') !== -1) {
     months[start - 1] = amt;
   } else {
-    // Fallback mensile
     for (let m = start; m <= 12; m++) months[m - 1] = amt;
   }
-  return months.map(round2_);
+  return months;
 }
 
-function readRecurringCosts_() {
-  const sh = getSheetFlex_('RICORRENTI', false);
-  if (!sh) return [];
-  const lastRow = sh.getLastRow();
-  if (lastRow < 3) return [];
-  const data = sh.getRange(3, 1, lastRow - 2, 24).getValues();
+function parseRecurringRows_(data) {
   const list = [];
-
   for (let i = 0; i < data.length; i++) {
     const r = data[i];
     const idRaw = r[0];
@@ -369,7 +573,9 @@ function readRecurringCosts_() {
     const freq = String(r[5] || 'Mensile').trim() || 'Mensile';
     const meseInizio = Math.max(1, Math.min(12, parseInt(r[6], 10) || 1));
     const schedule = computeRecurringMonthlySchedule_(importo, freq, meseInizio, attivo);
-    const annuo = round2_(schedule.reduce(function(a, b) { return a + b; }, 0));
+    let annuo = 0;
+    for (let m = 0; m < 12; m++) annuo += schedule[m];
+    annuo = round2_(annuo);
     const equivMensile = round2_(annuo / 12);
 
     list.push({
@@ -392,27 +598,30 @@ function readRecurringCosts_() {
   return list;
 }
 
-function readCashMovements_() {
-  const sh = getSheetFlex_('MOVIMENTI', false);
+function readRecurringCosts_() {
+  const sh = getSheetFlex_('RICORRENTI', false);
   if (!sh) return [];
   const lastRow = sh.getLastRow();
-  if (lastRow < 2) return [];
-  const data = sh.getRange(2, 1, lastRow - 1, 14).getValues();
-  const list = [];
+  if (lastRow < 3) return [];
+  const data = sh.getRange(3, 1, lastRow - 2, 24).getValues();
+  return parseRecurringRows_(data);
+}
 
+function parseMovementRows_(data) {
+  const list = [];
   for (let i = 0; i < data.length; i++) {
     const r = data[i];
     if (!r[0] && !r[1] && !r[6] && !r[9]) continue;
-    const dt = parseDateSafe_(r[1]);
-    const anno = dt ? dt.getFullYear() : (parseInt(r[2], 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR);
-    const mese = dt ? (dt.getMonth() + 1) : (parseInt(r[3], 10) || 1);
+    const dp = parseDateParts_(r[1]);
+    const anno = dp ? dp.y : (parseInt(r[2], 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR);
+    const mese = dp ? dp.m : (parseInt(r[3], 10) || 1);
     const tipoRaw = normalizeKey_(r[4]);
     const tipo = tipoRaw.indexOf('usc') !== -1 ? 'Uscita' : 'Entrata';
 
     list.push({
       rowIndex: i + 2,
       id: r[0] !== '' ? Number(r[0]) : (i + 1),
-      data: dt ? formatIsoDate_(dt) : String(r[1] || ''),
+      data: dp ? dp.iso : String(r[1] || ''),
       anno: anno,
       mese: mese,
       tipo: tipo,
@@ -427,31 +636,40 @@ function readCashMovements_() {
       note: String(r[13] || '').trim()
     });
   }
-  // Ordina per data desc, poi ID desc
-  list.sort(function(a, b) {
-    if (a.data !== b.data) return b.data.localeCompare(a.data);
-    return b.id - a.id;
-  });
+  list.sort(compareMovementsDesc_);
   return list;
 }
 
-function readProjects_(movements) {
-  const sh = getSheetFlex_('PROGETTI', false);
+function readCashMovements_() {
+  const sh = getSheetFlex_('MOVIMENTI', false);
   if (!sh) return [];
   const lastRow = sh.getLastRow();
-  if (lastRow < 3) return [];
-  const data = sh.getRange(3, 1, lastRow - 2, 16).getValues();
-  const list = [];
+  if (lastRow < 2) return [];
+  const data = sh.getRange(2, 1, lastRow - 1, 14).getValues();
+  return parseMovementRows_(data);
+}
 
-  // Raggruppa movimenti reali per ID_Progetto
+function groupMovementsByProject_(movements) {
   const movByProj = {};
-  (movements || []).forEach(function(m) {
-    if (!m.idProgetto) return;
-    if (!movByProj[m.idProgetto]) movByProj[m.idProgetto] = { ent: 0, usc: 0, items: [] };
-    if (m.tipo === 'Entrata') movByProj[m.idProgetto].ent += m.importo;
-    else movByProj[m.idProgetto].usc += m.importo;
-    movByProj[m.idProgetto].items.push(m);
-  });
+  if (!movements) return movByProj;
+  for (let i = 0; i < movements.length; i++) {
+    const m = movements[i];
+    if (!m.idProgetto) continue;
+    let bucket = movByProj[m.idProgetto];
+    if (!bucket) {
+      bucket = { ent: 0, usc: 0, count: 0 };
+      movByProj[m.idProgetto] = bucket;
+    }
+    if (m.tipo === 'Entrata') bucket.ent += m.importo;
+    else bucket.usc += m.importo;
+    bucket.count++;
+  }
+  return movByProj;
+}
+
+function parseProjectRows_(data, movements) {
+  const list = [];
+  const movByProj = groupMovementsByProject_(movements);
 
   for (let i = 0; i < data.length; i++) {
     const r = data[i];
@@ -459,22 +677,18 @@ function readProjects_(movements) {
     const nome = String(r[1] || '').trim();
     if (!idRaw && !nome) continue;
     const idStr = String(idRaw !== '' ? idRaw : (i + 1)).trim();
-    const dInizio = parseDateSafe_(r[4]);
-    const dFine = parseDateSafe_(r[5]);
+    const dInizio = parseDateParts_(r[4]);
+    const dFine = parseDateParts_(r[5]);
     const budEnt = round2_(parseNumber_(r[7]));
     const budSpe = round2_(parseNumber_(r[8]));
     const saldoPrev = round2_(budEnt - budSpe);
 
-    const real = movByProj[idStr] || { ent: 0, usc: 0, items: [] };
-    const entReali = round2_(real.ent);
-    const speReali = round2_(real.usc);
+    const real = movByProj[idStr];
+    const entReali = real ? round2_(real.ent) : 0;
+    const speReali = real ? round2_(real.usc) : 0;
     const saldoReale = round2_(entReali - speReali);
     const scostamento = round2_(saldoReale - saldoPrev);
-
-    let esito = 'In Pareggio';
-    if (saldoReale > 0.005) esito = (saldoReale >= saldoPrev ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)');
-    else if (saldoReale < -0.005) esito = 'Negativo / Deficit';
-    else if (saldoPrev > 0) esito = 'In Corso (Sotto Budget)';
+    const esito = computeProjectOutcome_(saldoReale, saldoPrev);
 
     list.push({
       rowIndex: i + 3,
@@ -482,10 +696,10 @@ function readProjects_(movements) {
       nome: nome,
       responsabile: String(r[2] || '').trim(),
       stato: String(r[3] || 'In Corso').trim() || 'In Corso',
-      dataInizio: dInizio ? formatIsoDate_(dInizio) : '',
-      dataFine: dFine ? formatIsoDate_(dFine) : '',
-      meseImputazione: Math.max(1, Math.min(12, parseInt(r[6], 10) || (dInizio ? dInizio.getMonth() + 1 : 1))),
-      annoBudget: dInizio ? dInizio.getFullYear() : DASH_CONFIG.DEFAULT_TARGET_YEAR,
+      dataInizio: dInizio ? dInizio.iso : '',
+      dataFine: dFine ? dFine.iso : '',
+      meseImputazione: Math.max(1, Math.min(12, parseInt(r[6], 10) || (dInizio ? dInizio.m : 1))),
+      annoBudget: dInizio ? dInizio.y : DASH_CONFIG.DEFAULT_TARGET_YEAR,
       budgetEntrate: budEnt,
       budgetSpese: budSpe,
       saldoPrevisto: saldoPrev,
@@ -495,19 +709,27 @@ function readProjects_(movements) {
       scostamento: scostamento,
       esito: esito,
       note: String(r[15] || '').trim(),
-      movimentiCount: real.items.length
+      movimentiCount: real ? real.count : 0
     });
   }
   return list;
 }
 
+function readProjects_(movements) {
+  const sh = getSheetFlex_('PROGETTI', false);
+  if (!sh) return [];
+  const lastRow = sh.getLastRow();
+  if (lastRow < 3) return [];
+  const data = sh.getRange(3, 1, lastRow - 2, 16).getValues();
+  return parseProjectRows_(data, movements);
+}
+
 /* ============================================================================
- * 4. MOTORE DI ANALISI IMPORT CSV (DAL, COMPETENZA PRO-RATA, AUDIT)
+ * 4. MOTORE DI ANALISI IMPORT CSV (~10.000 RIGHE) + CACHE CHUNKATA
  * ============================================================================ */
 
-function analyzeImportCsv_() {
-  const sh = getSheetFlex_('IMPORT_CSV', false);
-  const empty = {
+function emptyCsvSummary_() {
+  return {
     totalRows: 0,
     corruptedDurationCount: 0,
     corruptedSample: [],
@@ -516,12 +738,12 @@ function analyzeImportCsv_() {
     minYear: 2018,
     maxYear: 2027,
     years: [],
-    dalByYearMonth: {},   // { "2026": [m1..m12] }
-    compByYearMonth: {},  // { "2026": [m1..m12] }
+    dalByYearMonth: {},
+    compByYearMonth: {},
     compBeyond2027: 0,
-    byYearStats: {},      // { "2026": { nAbb, zeroRows, clientiUnici, dal, comp } }
-    byCategoryYear: {},   // { "Trimestrale": { "2025": x, "2026": y } }
-    topAbbYear: {},       // { "2026": [ { nome, count, sum, avg } ] }
+    byYearStats: {},
+    byCategoryYear: {},
+    topAbbYear: {},
     audit: {
       duplicateCount: 0,
       duplicateSum: 0,
@@ -531,23 +753,68 @@ function analyzeImportCsv_() {
       futureCount: 0,
       futureSum: 0,
       futureItems: [],
+      beyond2027Count: 0,
+      beyond2027Sum: 0,
       beyond2027Items: [],
       activeCount: 0,
       activeUniqueClients: 0,
       activeValue: 0,
       activeByCategory: [],
-      expiryBuckets: { le30: { count: 0, val: 0 }, b31_60: { count: 0, val: 0 }, b61_90: { count: 0, val: 0 }, gt90: { count: 0, val: 0 } },
+      expiryBuckets: {
+        le30: { count: 0, val: 0 },
+        b31_60: { count: 0, val: 0 },
+        b61_90: { count: 0, val: 0 },
+        gt90: { count: 0, val: 0 }
+      },
       refDate: formatIsoDate_(new Date())
-    }
+    },
+    _sheetLastRow: 0
   };
-  if (!sh || sh.getLastRow() < 2) return empty;
+}
 
-  const numRows = sh.getLastRow() - 1;
+/**
+ * Restituisce il riepilogo CSV da cache chunkata (6h) verificando che
+ * lastRow del foglio Import CSV non sia cambiato (protegge anche da
+ * aggiunte/eliminazioni righe fuori da onEdit).
+ */
+function getCsvSummaryCached_(forceRefresh) {
+  const sh = getSheetFlex_('IMPORT_CSV', false);
+  if (!sh) return { summary: emptyCsvSummary_(), cacheHit: false };
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return { summary: emptyCsvSummary_(), cacheHit: false };
+
+  const cache = CacheService.getScriptCache();
+  if (!forceRefresh) {
+    try {
+      const hit = getChunkedCache_(cache, DASH_CONFIG.CSV_CACHE_BASE);
+      if (hit && hit._sheetLastRow === lastRow) {
+        return { summary: hit, cacheHit: true };
+      }
+    } catch (e) {}
+  }
+
+  const summary = analyzeImportCsv_(sh, lastRow);
+  summary._sheetLastRow = lastRow;
+  try {
+    putChunkedCache_(cache, DASH_CONFIG.CSV_CACHE_BASE, summary, DASH_CONFIG.CSV_CACHE_TTL_SEC);
+  } catch (e) {}
+  return { summary: summary, cacheHit: false };
+}
+
+function analyzeImportCsv_(optSheet, optLastRow) {
+  const sh = optSheet || getSheetFlex_('IMPORT_CSV', false);
+  if (!sh) return emptyCsvSummary_();
+  const lastRow = optLastRow !== undefined ? optLastRow : sh.getLastRow();
+  if (lastRow < 2) return emptyCsvSummary_();
+
   const numCols = Math.min(sh.getLastColumn(), 18);
-  const values = sh.getRange(2, 1, numRows, numCols).getValues();
-  const headers = sh.getRange(1, 1, 1, numCols).getValues()[0].map(normalizeKey_);
+  if (numCols < 1) return emptyCsvSummary_();
 
-  // Mappa indici colonne dinamicamente (fallback posizionale standard App Palestre)
+  // UNICA lettura per header + tutte le righe dati
+  const allData = sh.getRange(1, 1, lastRow, numCols).getValues();
+  const headers = allData[0].map(normalizeKey_);
+  const rowCount = allData.length - 1;
+
   const idx = {
     nome: findCol_(headers, ['nome'], 0),
     cognome: findCol_(headers, ['cognome'], 1),
@@ -560,10 +827,12 @@ function analyzeImportCsv_() {
     valore: findCol_(headers, ['valore'], 17)
   };
 
-  // Determina data di riferimento: max(oggi, data più recente nel nome/uso -> usiamo oggi Europe/Rome)
   const now = new Date();
-  const refDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const refIso = formatIsoDate_(refDate);
+  const refY = now.getFullYear();
+  const refM = now.getMonth() + 1;
+  const refD = now.getDate();
+  const refDayNum = daysFromCivil_(refY, refM, refD);
+  const refIso = formatIsoYMD_(refY, refM, refD);
 
   const dalYM = {};
   const compYM = {};
@@ -576,6 +845,7 @@ function analyzeImportCsv_() {
   const dupByYr = {};
   const activeClients = {};
   const activeCat = {};
+  const catCache = {};
   const expiry = {
     le30: { count: 0, val: 0 },
     b31_60: { count: 0, val: 0 },
@@ -594,6 +864,8 @@ function analyzeImportCsv_() {
   let futureCount = 0;
   let futureSum = 0;
   const futureItems = [];
+  let beyond2027Count = 0;
+  let beyond2027Sum = 0;
   const beyond2027Items = [];
   let activeCount = 0;
   let activeValue = 0;
@@ -601,55 +873,67 @@ function analyzeImportCsv_() {
   let maxY = 0;
 
   function ensureArr_(obj, yr) {
-    const k = String(yr);
-    if (!obj[k]) obj[k] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    return obj[k];
+    let arr = obj[yr];
+    if (!arr) {
+      arr = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      obj[yr] = arr;
+    }
+    return arr;
   }
 
-  for (let i = 0; i < values.length; i++) {
-    const r = values[i];
+  for (let i = 1; i < allData.length; i++) {
+    const r = allData[i];
     const nome = String(r[idx.nome] || '').trim();
     const cognome = String(r[idx.cognome] || '').trim();
-    const email = String(r[idx.email] || '').trim().toLowerCase();
+    const emailRaw = r[idx.email];
+    const email = emailRaw ? String(emailRaw).trim().toLowerCase() : '';
     const abb = String(r[idx.abb] || '').trim();
-    const d0 = parseDateSafe_(r[idx.dal]);
-    const d1 = parseDateSafe_(r[idx.al]);
+    const d0 = parseDateParts_(r[idx.dal]);
+    const d1 = parseDateParts_(r[idx.al]);
     if (!d0 && !abb && !nome) continue;
 
     const stato = normalizeKey_(r[idx.stato]);
     const terminato = normalizeKey_(r[idx.terminato]);
-    const valParsed = parseSmartNumber_(r[idx.valore], false);
-    let val = valParsed.val;
+    const rawVal = r[idx.valore];
 
-    if (valParsed.isCorruptedDuration) {
-      corruptedCount++;
-      if (corruptedSample.length < 5) {
-        corruptedSample.push({
-          row: i + 2,
-          abb: abb,
-          raw: String(r[idx.valore])
-        });
+    let val;
+    if (typeof rawVal === 'number') {
+      val = isNaN(rawVal) ? 0 : rawVal;
+    } else {
+      const valParsed = parseSmartNumber_(rawVal, false);
+      val = valParsed.val;
+      if (valParsed.isCorruptedDuration) {
+        corruptedCount++;
+        if (corruptedSample.length < 5) {
+          corruptedSample.push({
+            row: i + 1,
+            abb: abb,
+            raw: String(rawVal)
+          });
+        }
+        if (rawVal instanceof Date) {
+          const hrs = (rawVal.getDate() - 30) * 24 + rawVal.getHours();
+          const mins = rawVal.getMinutes();
+          val = Math.max(0, hrs + mins / 100);
+        } else {
+          val = 0;
+        }
       }
-      // Prova a stimare ore:minuti solo per evitare NaN, ma segnala errore critico
-      if (Object.prototype.toString.call(r[idx.valore]) === '[object Date]') {
-        const dtDur = r[idx.valore];
-        // Non affidabile per decimali >=.60 -> segnala comunque come corrotto
-        const hrs = (dtDur.getDate() - 30) * 24 + dtDur.getHours();
-        const mins = dtDur.getMinutes();
-        val = Math.max(0, hrs + mins / 100);
-      } else {
-        val = 0;
-      }
+      if (isNaN(val)) val = 0;
     }
-    if (isNaN(val)) val = 0;
 
-    const d0Iso = d0 ? formatIsoDate_(d0) : '';
-    const d1Iso = d1 ? formatIsoDate_(d1) : '';
-    const yr = d0 ? d0.getFullYear() : 0;
-    const m0 = d0 ? d0.getMonth() : 0;
-    const cat = classifyAbbonamento_(abb);
+    const d0Iso = d0 ? d0.iso : '';
+    const d1Iso = d1 ? d1.iso : '';
+    const yr = d0 ? d0.y : 0;
+    const m0 = d0 ? (d0.m - 1) : 0;
 
-    // Audit duplicati esatti (chiave: riga intera concatenata)
+    let cat = catCache[abb];
+    if (cat === undefined) {
+      cat = classifyAbbonamento_(abb);
+      catCache[abb] = cat;
+    }
+
+    // Audit duplicati esatti
     const exactKey = nome + '|' + cognome + '|' + email + '|' + abb + '|' + d0Iso + '|' + d1Iso + '|' + round2_(val);
     if (seenExact[exactKey]) {
       dupCount++;
@@ -664,31 +948,38 @@ function analyzeImportCsv_() {
       if (abb) zeroAbbCount[abb] = (zeroAbbCount[abb] || 0) + 1;
     }
 
-    if (d0 && d0 > refDate) {
+    if (d0 && d0.dayNum > refDayNum) {
       futureCount++;
       futureSum += val;
-      if (futureItems.length < 20) {
+      if (futureItems.length < DASH_CONFIG.MAX_FUTURE_AUDIT_ITEMS) {
         futureItems.push({ cliente: nome + ' ' + cognome, abb: abb, dal: d0Iso, al: d1Iso, valore: round2_(val) });
       }
     }
 
-    if (d1 && d1.getFullYear() > 2027) {
-      beyond2027Items.push({ cliente: nome + ' ' + cognome, abb: abb, dal: d0Iso, al: d1Iso, valore: round2_(val) });
+    if (d1 && d1.y > 2027) {
+      beyond2027Count++;
+      beyond2027Sum += val;
+      if (beyond2027Items.length < DASH_CONFIG.MAX_BEYOND_2027_ITEMS) {
+        beyond2027Items.push({ cliente: nome + ' ' + cognome, abb: abb, dal: d0Iso, al: d1Iso, valore: round2_(val) });
+      }
     }
 
-    // Attivi non terminati
+    // Contratti attivi non terminati
     if (stato === 'attivo' && terminato === 'nonterminato') {
       activeCount++;
       activeValue += val;
       const cKey = email || (nome.toLowerCase() + '|' + cognome.toLowerCase());
       activeClients[cKey] = true;
-      if (!activeCat[cat]) activeCat[cat] = { cat: cat, count: 0, val: 0 };
-      activeCat[cat].count++;
-      activeCat[cat].val += val;
+      let aCat = activeCat[cat];
+      if (!aCat) {
+        aCat = { cat: cat, count: 0, val: 0 };
+        activeCat[cat] = aCat;
+      }
+      aCat.count++;
+      aCat.val += val;
 
       if (d1) {
-        const diffDays = Math.floor((Date.UTC(d1.getFullYear(), d1.getMonth(), d1.getDate()) -
-          Date.UTC(refDate.getFullYear(), refDate.getMonth(), refDate.getDate())) / 86400000);
+        const diffDays = d1.dayNum - refDayNum;
         if (diffDays <= 30) { expiry.le30.count++; expiry.le30.val += val; }
         else if (diffDays <= 60) { expiry.b31_60.count++; expiry.b31_60.val += val; }
         else if (diffDays <= 90) { expiry.b61_90.count++; expiry.b61_90.val += val; }
@@ -704,67 +995,74 @@ function analyzeImportCsv_() {
     ensureArr_(dalYM, yr)[m0] += val;
     totalDal += val;
 
-    if (!yrStats[yr]) {
-      yrStats[yr] = { anno: yr, nAbb: 0, zeroRows: 0, dal: 0, comp: 0, posCount: 0, posSum: 0 };
+    let ys = yrStats[yr];
+    if (!ys) {
+      ys = { anno: yr, nAbb: 0, zeroRows: 0, dal: 0, comp: 0, posCount: 0, posSum: 0 };
+      yrStats[yr] = ys;
       clientSetsByYr[yr] = {};
     }
-    yrStats[yr].nAbb++;
-    if (val === 0) yrStats[yr].zeroRows++;
-    else { yrStats[yr].posCount++; yrStats[yr].posSum += val; }
-    yrStats[yr].dal += val;
+    ys.nAbb++;
+    if (val === 0) ys.zeroRows++;
+    else { ys.posCount++; ys.posSum += val; }
+    ys.dal += val;
     const ck = email || (nome.toLowerCase() + '|' + cognome.toLowerCase());
     clientSetsByYr[yr][ck] = true;
 
-    if (!catYr[cat]) catYr[cat] = {};
-    catYr[cat][yr] = (catYr[cat][yr] || 0) + val;
+    let cyMap = catYr[cat];
+    if (!cyMap) { cyMap = {}; catYr[cat] = cyMap; }
+    cyMap[yr] = (cyMap[yr] || 0) + val;
 
-    if (!abbByYr[yr]) abbByYr[yr] = {};
-    if (!abbByYr[yr][abb]) abbByYr[yr][abb] = { nome: abb, count: 0, sum: 0 };
-    abbByYr[yr][abb].count++;
-    abbByYr[yr][abb].sum += val;
+    let yrAbb = abbByYr[yr];
+    if (!yrAbb) { yrAbb = {}; abbByYr[yr] = yrAbb; }
+    let abbObj = yrAbb[abb];
+    if (!abbObj) { abbObj = { nome: abb, count: 0, sum: 0 }; yrAbb[abb] = abbObj; }
+    abbObj.count++;
+    abbObj.sum += val;
 
-    // Pro-rata competenza DAL–AL
+    // Pro-rata competenza DAL–AL in aritmetica intera pura (zero Date objects!)
     if (val !== 0) {
-      if (!d1 || d1 < d0) {
+      if (!d1 || d1.dayNum < d0.dayNum) {
         ensureArr_(compYM, yr)[m0] += val;
         totalComp += val;
         if (yr > 2027) compBeyond2027 += val;
       } else {
-        const totalDays = daysBetweenInclusive_(d0, d1);
+        const totalDays = d1.dayNum - d0.dayNum + 1;
         const daily = val / totalDays;
-        let cy = d0.getFullYear();
-        let cm = d0.getMonth();
-        const ey = d1.getFullYear();
-        const em = d1.getMonth();
+        let cy = d0.y;
+        let cm = d0.m; // 1..12
+        const ey = d1.y;
+        const em = d1.m;
         while (cy < ey || (cy === ey && cm <= em)) {
-          const mStart = new Date(cy, cm, 1);
-          const mEnd = new Date(cy, cm + 1, 0);
-          const segStart = d0 > mStart ? d0 : mStart;
-          const segEnd = d1 < mEnd ? d1 : mEnd;
-          const days = daysBetweenInclusive_(segStart, segEnd);
-          const portion = daily * days;
-          ensureArr_(compYM, cy)[cm] += portion;
+          const segStartD = (cy === d0.y && cm === d0.m) ? d0.d : 1;
+          const segEndD = (cy === ey && cm === em) ? d1.d : daysInMonth_(cy, cm);
+          const portion = daily * (segEndD - segStartD + 1);
+          ensureArr_(compYM, cy)[cm - 1] += portion;
           totalComp += portion;
           if (cy > 2027) compBeyond2027 += portion;
           if (cy > maxY) maxY = cy;
           cm++;
-          if (cm > 11) { cm = 0; cy++; }
+          if (cm > 12) { cm = 1; cy++; }
         }
       }
     }
   }
 
-  // Finalizza annuali (DAL + Comp + clienti unici + ticket medio)
+  // Finalizza annuali
   const years = [];
   if (minY <= maxY) {
-    for (let y = minY; y <= Math.min(maxY, 2028); y++) {
+    const capYear = Math.min(maxY, 2030);
+    for (let y = minY; y <= capYear; y++) {
       years.push(y);
       if (!yrStats[y]) {
         yrStats[y] = { anno: y, nAbb: 0, zeroRows: 0, dal: 0, comp: 0, posCount: 0, posSum: 0 };
         clientSetsByYr[y] = {};
       }
-      const cArr = compYM[String(y)] || [0,0,0,0,0,0,0,0,0,0,0,0];
-      yrStats[y].comp = round2_(cArr.reduce(function(a, b) { return a + b; }, 0));
+      const cArr = compYM[y];
+      let cSum = 0;
+      if (cArr) {
+        for (let m = 0; m < 12; m++) cSum += cArr[m];
+      }
+      yrStats[y].comp = round2_(cSum);
       yrStats[y].dal = round2_(yrStats[y].dal);
       yrStats[y].clientiUnici = Object.keys(clientSetsByYr[y]).length;
       yrStats[y].ticketMedio = yrStats[y].nAbb ? round2_(yrStats[y].dal / yrStats[y].nAbb) : 0;
@@ -775,8 +1073,9 @@ function analyzeImportCsv_() {
   // Top abbonamenti per anno (primi 15)
   const topAbbYear = {};
   Object.keys(abbByYr).forEach(function(yk) {
-    const arr = Object.keys(abbByYr[yk]).map(function(k) {
-      const o = abbByYr[yk][k];
+    const map = abbByYr[yk];
+    const arr = Object.keys(map).map(function(k) {
+      const o = map[k];
       return { nome: o.nome, count: o.count, sum: round2_(o.sum), avg: o.count ? round2_(o.sum / o.count) : 0 };
     });
     arr.sort(function(a, b) { return b.sum - a.sum; });
@@ -788,17 +1087,21 @@ function analyzeImportCsv_() {
     return { nome: k, count: zeroAbbCount[k] };
   }).sort(function(a, b) { return b.count - a.count; }).slice(0, 8);
 
-  // Categorie attive array
+  // Categorie attive
   const activeByCategory = Object.keys(activeCat).map(function(k) {
     return { cat: k, count: activeCat[k].count, val: round2_(activeCat[k].val) };
   }).sort(function(a, b) { return b.val - a.val; });
 
-  // Arrotonda matrici mensili
+  // Arrotonda matrici mensili e categorie
   Object.keys(dalYM).forEach(function(k) { dalYM[k] = dalYM[k].map(round2_); });
   Object.keys(compYM).forEach(function(k) { compYM[k] = compYM[k].map(round2_); });
+  Object.keys(catYr).forEach(function(cat) {
+    const m = catYr[cat];
+    Object.keys(m).forEach(function(y) { m[y] = round2_(m[y]); });
+  });
 
   return {
-    totalRows: values.length,
+    totalRows: rowCount,
     corruptedDurationCount: corruptedCount,
     corruptedSample: corruptedSample,
     totalDal: round2_(totalDal),
@@ -821,6 +1124,8 @@ function analyzeImportCsv_() {
       futureCount: futureCount,
       futureSum: round2_(futureSum),
       futureItems: futureItems,
+      beyond2027Count: beyond2027Count,
+      beyond2027Sum: round2_(beyond2027Sum),
       beyond2027Items: beyond2027Items,
       activeCount: activeCount,
       activeUniqueClients: Object.keys(activeClients).length,
@@ -833,7 +1138,8 @@ function analyzeImportCsv_() {
         gt90: { count: expiry.gt90.count, val: round2_(expiry.gt90.val) }
       },
       refDate: refIso
-    }
+    },
+    _sheetLastRow: lastRow
   };
 }
 
@@ -846,7 +1152,7 @@ function findCol_(headers, candidates, fallbackIdx) {
 }
 
 /* ============================================================================
- * 5. CALCOLO STAGIONALITÀ, FLUSSO CASSA & BUDGET ANNO SUCCESSIVO
+ * 5. MODELLO FINANZIARIO (STAGIONALITÀ, FLUSSO CASSA & BUDGET ANNO SUCCESSIVO)
  * ============================================================================ */
 
 function computeSeasonality_(csv) {
@@ -855,7 +1161,8 @@ function computeSeasonality_(csv) {
   DASH_CONFIG.SEASONALITY_YEARS.forEach(function(yr) {
     const arr = csv.dalByYearMonth[String(yr)];
     if (!arr) return;
-    const sum = arr.reduce(function(a, b) { return a + b; }, 0);
+    let sum = 0;
+    for (let m = 0; m < 12; m++) sum += arr[m];
     if (sum <= 0) return;
     validYears++;
     for (let m = 0; m < 12; m++) {
@@ -873,68 +1180,71 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
   const baseYear = tYear - 1;
   const weights = computeSeasonality_(csv);
 
-  // Calcola somma costi ricorrenti attivi mensili (12 elementi)
+  // Costi ricorrenti attivi mensili (12 elementi)
   const recMonthly = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-  recurring.forEach(function(c) {
-    if (!c.attivo) return;
+  for (let i = 0; i < recurring.length; i++) {
+    const c = recurring[i];
+    if (!c.attivo) continue;
     for (let m = 0; m < 12; m++) recMonthly[m] += c.mesi[m];
-  });
+  }
   const recMonthlyR = recMonthly.map(round2_);
-  const recAnnualTotal = round2_(recMonthlyR.reduce(function(a, b) { return a + b; }, 0));
+  let recAnnualTotal = 0;
+  for (let m = 0; m < 12; m++) recAnnualTotal += recMonthlyR[m];
+  recAnnualTotal = round2_(recAnnualTotal);
 
-  // Raggruppa movimenti manuali per anno-mese (escludendo quelli duplicati con ricorrenti se già conteggiati? No: i movimenti reali sostituiscono la previsione nel consuntivo!)
+  // Raggruppa movimenti manuali per anno-mese
   const movByYM = {};
-  movements.forEach(function(m) {
+  for (let i = 0; i < movements.length; i++) {
+    const m = movements[i];
     const k = m.anno + '-' + m.mese;
-    if (!movByYM[k]) movByYM[k] = { ent: 0, entNonProj: 0, usc: 0, uscNonRic: 0, uscNonProj: 0, uscRic: 0 };
+    let b = movByYM[k];
+    if (!b) {
+      b = { ent: 0, entNonProj: 0, usc: 0, uscNonRic: 0, uscNonProj: 0, uscRic: 0 };
+      movByYM[k] = b;
+    }
     if (m.tipo === 'Entrata') {
-      movByYM[k].ent += m.importo;
-      if (!m.idProgetto) movByYM[k].entNonProj += m.importo;
+      b.ent += m.importo;
+      if (!m.idProgetto) b.entNonProj += m.importo;
     } else {
-      movByYM[k].usc += m.importo;
-      if (m.ricorrenteRef) movByYM[k].uscRic += m.importo;
+      b.usc += m.importo;
+      if (m.ricorrenteRef) b.uscRic += m.importo;
       else {
-        movByYM[k].uscNonRic += m.importo;
-        if (!m.idProgetto) movByYM[k].uscNonProj += m.importo;
+        b.uscNonRic += m.importo;
+        if (!m.idProgetto) b.uscNonProj += m.importo;
       }
     }
-  });
+  }
 
-  // Budget progetti imputati per mese/anno
+  // Budget progetti imputati per anno-mese
   const projBudByYM = {};
-  projects.forEach(function(p) {
-    const py = p.annoBudget || tYear;
-    const pm = p.meseImputazione || 1;
-    const k = py + '-' + pm;
-    if (!projBudByYM[k]) projBudByYM[k] = { ent: 0, spe: 0 };
-    projBudByYM[k].ent += p.budgetEntrate;
-    projBudByYM[k].spe += p.budgetSpese;
-  });
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i];
+    const k = (p.annoBudget || tYear) + '-' + (p.meseImputazione || 1);
+    let pb = projBudByYM[k];
+    if (!pb) { pb = { ent: 0, spe: 0 }; projBudByYM[k] = pb; }
+    pb.ent += p.budgetEntrate;
+    pb.spe += p.budgetSpese;
+  }
 
-  // Run-Rate stagionalizzato dell'anno base (es. 2026: Gen-Nov + quota Dic)
+  // Run-Rate stagionalizzato dell'anno base (Gen-Nov + quota Dic o consuntivo pieno se maggiore)
   const baseArr = csv.dalByYearMonth[String(baseYear)] || [0,0,0,0,0,0,0,0,0,0,0,0];
-  const baseJanNov = baseArr.slice(0, 11).reduce(function(a, b) { return a + b; }, 0);
-  const baseFullYear = baseArr.reduce(function(a, b) { return a + b; }, 0);
+  let baseJanNov = 0;
+  for (let m = 0; m < 11; m++) baseJanNov += baseArr[m] || 0;
+  const baseFullYear = baseJanNov + (baseArr[11] || 0);
   const decWeight = weights[11] > 0 && weights[11] < 0.9 ? weights[11] : (1 / 12);
-  // Se l'anno base non ha ancora finito dicembre (come 2026 al 24/12), usa run-rate stagionalizzato;
-  // se l'actual pieno è già più alto, usa il maggiore!
   const runRateStag = round2_(Math.max(baseFullYear, baseJanNov / (1 - decWeight)));
 
-  // Budget ricavi anno target (DAL)
   const budgetRicaviTotal = round2_(runRateStag * (1 + params.crescitaBudgetPct));
   const dalTargetArr = csv.dalByYearMonth[String(tYear)] || [0,0,0,0,0,0,0,0,0,0,0,0];
   const compTargetArr = csv.compByYearMonth[String(tYear)] || [0,0,0,0,0,0,0,0,0,0,0,0];
-
-  // Costruisci serie Flusso Cassa & CE mensile 2025 -> tYear
-  const flowYears = [];
-  for (let y = 2025; y <= tYear; y++) flowYears.push(y);
 
   const flowRows = [];
   let cassaCum = params.cassaIniziale;
   let cassaFineBaseYear = params.cassaIniziale;
 
-  flowYears.forEach(function(yr) {
+  for (let yr = DASH_CONFIG.FLOW_START_YEAR; yr <= tYear; yr++) {
     const isBudgetYear = (yr >= tYear);
+    const applyRecurring = (yr >= DASH_CONFIG.RECURRING_START_YEAR); // Solo dal 2026 in poi
     const dalArr = csv.dalByYearMonth[String(yr)] || [0,0,0,0,0,0,0,0,0,0,0,0];
     const compArr = csv.compByYearMonth[String(yr)] || [0,0,0,0,0,0,0,0,0,0,0,0];
 
@@ -947,29 +1257,25 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
       const ricComp = round2_(compArr[m - 1] || 0);
       const altreEntManuali = round2_(mov.ent);
 
-      // Coerenza cassa: per gli anni storici/corrente (consuntivo) mostra i ricavi DAL + entrate manuali reali.
-      // Per i costi ricorrenti: se ci sono già movimenti reali collegati a ricorrenti in quel mese,
-      // evitiamo il doppio conteggio sottraendo solo il residuo non registrato nei movimenti.
-      const recPlanned = yr >= 2026 ? recMonthlyR[m - 1] : 0; // applica ricorrenti da 2026 in poi? Meglio su tutti gli anni solo se attivi e non doppi!
-      // Allineiamo con la struttura di Marco: i Costi Ricorrenti attivi rappresentano il run-rate strutturale corrente
-      const recEff = round2_(recMonthlyR[m - 1]);
+      // Costi ricorrenti applicati solo dal 2026 in poi; nei consuntivi evitiamo doppio conteggio con mov.uscRic
+      const recEff = applyRecurring ? recMonthlyR[m - 1] : 0;
       const recGap = Math.max(0, round2_(recEff - mov.uscRic));
 
       const uscManuali = round2_(mov.usc);
       const uscProjBud = isBudgetYear ? round2_(pb.spe) : 0;
 
-      // Per Flusso Cassa Consuntivo puro (senza budget):
+      // Flusso Cassa Consuntivo puro
       const entCassaCons = round2_(ricDal + altreEntManuali);
       const uscCassaCons = round2_(recGap + uscManuali);
       const margineCassaCons = round2_(entCassaCons - uscCassaCons);
 
-      // Per Flusso Previsionale / Misto (anni budget usa Budget ricavi + Budget progetti coerenti)
+      // Flusso Previsionale / Misto
       const budRicMese = isBudgetYear ? round2_(budgetRicaviTotal * weights[m - 1]) : ricDal;
       const entPrev = isBudgetYear ? round2_(budRicMese + pb.ent + mov.entNonProj) : entCassaCons;
       const uscPrev = isBudgetYear ? round2_(recEff + pb.spe + mov.uscNonProj) : uscCassaCons;
       const marginePrev = round2_(entPrev - uscPrev);
 
-      // Competenza CE (coerente con ricavi pro-rata DAL-AL)
+      // Competenza CE
       const entCE = round2_(ricComp + altreEntManuali);
       const margineCE = round2_(entCE - uscCassaCons);
 
@@ -1011,11 +1317,12 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
         stato: stato
       });
     }
-  });
+  }
 
-  // Tabella Budget Target Year dedicata (coerente al 100%, ZERO mix tra entrate reali e spese budget!)
+  // Tabella Budget Target Year dedicata
   const budgetRows = [];
   let cassaCumBud = cassaFineBaseYear;
+  const applyRecTarget = (tYear >= DASH_CONFIG.RECURRING_START_YEAR);
   for (let m = 1; m <= 12; m++) {
     const k = tYear + '-' + m;
     const pb = projBudByYM[k] || { ent: 0, spe: 0 };
@@ -1026,7 +1333,7 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
     const compContr = round2_(compTargetArr[m - 1] || 0);
     const altreEnt = round2_(pb.ent);
     const totEnt = round2_(ricBud + altreEnt);
-    const recM = recMonthlyR[m - 1];
+    const recM = applyRecTarget ? recMonthlyR[m - 1] : 0;
     const speProj = round2_(pb.spe);
     const totUsc = round2_(recM + speProj);
     const margineOp = round2_(totEnt - totUsc);
@@ -1068,69 +1375,57 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
   };
 }
 
-/* ============================================================================
- * 6. API PUBBLICA PER LA WEB APP (LETTURA)
- * ============================================================================ */
-
-function getDashboardData(targetYear, forceRefresh) {
-  const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
-  const cacheKey = DASH_CONFIG.CACHE_KEY_PREFIX + 'payload_' + tYear;
-  const cache = CacheService.getScriptCache();
-
-  if (!forceRefresh) {
-    try {
-      const cached = cache.get(cacheKey);
-      if (cached) return JSON.parse(cached);
-    } catch (e) {}
-  }
-
-  const params = readConfigParams_();
-  const csv = analyzeImportCsv_();
-  const recurring = readRecurringCosts_();
-  const movements = readCashMovements_();
-  const projects = readProjects_(movements);
-  const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
-
-  const projTot = projects.reduce(function(acc, p) {
-    acc.budgetEntrate += p.budgetEntrate;
-    acc.budgetSpese += p.budgetSpese;
-    acc.saldoPrevisto += p.saldoPrevisto;
-    acc.entrateReali += p.entrateReali;
-    acc.speseReali += p.speseReali;
-    acc.saldoReale += p.saldoReale;
-    return acc;
-  }, { budgetEntrate: 0, budgetSpese: 0, saldoPrevisto: 0, entrateReali: 0, speseReali: 0, saldoReale: 0 });
-  Object.keys(projTot).forEach(function(k) { projTot[k] = round2_(projTot[k]); });
-
+function buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvCacheHit, omitCsv) {
   const payload = {
     meta: {
       spreadsheetName: getSpreadsheet_().getName(),
       generatedAt: Utilities.formatDate(new Date(), DASH_CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss'),
       targetYear: tYear,
       baseYear: tYear - 1,
-      availableYears: csv.years.length ? csv.years : [2025, 2026, 2027]
+      availableYears: csv.years.length ? csv.years : [2025, 2026, 2027],
+      csvCacheHit: !!csvCacheHit,
+      elapsedMs: Date.now() - startMs
     },
     params: params,
-    csv: csv,
     recurring: recurring,
     movements: movements,
     projects: projects,
-    projectsTotal: projTot,
+    projectsTotal: sumProjectsTotals_(projects),
     model: model
   };
-
-  try {
-    const str = JSON.stringify(payload);
-    if (str.length < 95000) {
-      cache.put(cacheKey, str, DASH_CONFIG.CACHE_TTL_SEC);
-    }
-  } catch (e) {}
-
+  if (!omitCsv) {
+    payload.csv = csv;
+  }
   return payload;
 }
 
 /* ============================================================================
- * 7. API DI SCRITTURA BIDIREZIONALE (DASHBOARD -> GOOGLE SHEETS)
+ * 6. API PUBBLICA DI LETTURA
+ * ============================================================================ */
+
+/**
+ * Carica il payload completo per la Web App.
+ * - forceRefresh: ignorato per la cache CSV (salvo forceCsvRefresh === true),
+ *   così cambiare anno target o ricaricare la vista NON riparsa le 10.000 righe.
+ * - forceCsvRefresh: forza la rianalisi integrale del foglio Import CSV.
+ */
+function getDashboardData(targetYear, forceRefresh, forceCsvRefresh) {
+  const startMs = Date.now();
+  const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+
+  const params = readConfigParams_();
+  const csvRes = getCsvSummaryCached_(forceCsvRefresh === true);
+  const csv = csvRes.summary;
+  const recurring = readRecurringCosts_();
+  const movements = readCashMovements_();
+  const projects = readProjects_(movements);
+  const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+  return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, false);
+}
+
+/* ============================================================================
+ * 7. API DI SCRITTURA BIDIREZIONALE (SINCRONA + SELETTIVA)
  * ============================================================================ */
 
 function withLock_(fn) {
@@ -1145,85 +1440,103 @@ function withLock_(fn) {
 
 function saveConfigParams(params) {
   return withLock_(function() {
-    const sh = getSheetFlex_('KPI', true);
-    const updates = [
-      { match: 'cassainiziale', label: 'Cassa Iniziale (01/01/2025)', val: round2_(parseNumber_(params.cassaIniziale)), fmt: '#,##0.00' },
-      { match: 'crescitaricavibudget', label: 'Crescita Ricavi Budget 2027 %', val: parsePercent_(params.crescitaBudgetPct, 0.10), fmt: '0.00%' },
-      { match: 'aliquotafiscale', label: 'Aliquota Fiscale Stimata %', val: parsePercent_(params.aliquotaFiscalePct, 0.24), fmt: '0.00%' },
-      { match: 'sogliaalertcassa', label: 'Soglia Alert Cassa Minima (EUR)', val: round2_(parseNumber_(params.sogliaCassaMinima)), fmt: '#,##0.00' }
-    ];
+    const startMs = Date.now();
+    const pIn = params || {};
+    const tYear = parseInt(pIn.targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
 
-    const vals = sh.getDataRange().getValues();
-    updates.forEach(function(u) {
-      let found = false;
-      for (let i = 0; i < Math.min(vals.length, 25); i++) {
-        if (normalizeKey_(vals[i][0]).indexOf(u.match) !== -1) {
-          sh.getRange(i + 1, 2).setValue(u.val).setNumberFormat(u.fmt);
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        const row = Math.max(2, sh.getLastRow() + 1);
-        sh.getRange(row, 1, 1, 2).setValues([[u.label, u.val]]);
-        sh.getRange(row, 2).setNumberFormat(u.fmt);
-      }
-    });
+    const current = readConfigParams_();
+    const merged = {
+      cassaIniziale: (pIn.cassaIniziale !== undefined && pIn.cassaIniziale !== null && pIn.cassaIniziale !== '')
+        ? round2_(parseNumber_(pIn.cassaIniziale))
+        : current.cassaIniziale,
+      crescitaBudgetPct: (pIn.crescitaBudgetPct !== undefined && pIn.crescitaBudgetPct !== null && pIn.crescitaBudgetPct !== '')
+        ? parsePercent_(pIn.crescitaBudgetPct, current.crescitaBudgetPct)
+        : current.crescitaBudgetPct,
+      aliquotaFiscalePct: (pIn.aliquotaFiscalePct !== undefined && pIn.aliquotaFiscalePct !== null && pIn.aliquotaFiscalePct !== '')
+        ? parsePercent_(pIn.aliquotaFiscalePct, current.aliquotaFiscalePct)
+        : current.aliquotaFiscalePct,
+      sogliaCassaMinima: (pIn.sogliaCassaMinima !== undefined && pIn.sogliaCassaMinima !== null && pIn.sogliaCassaMinima !== '')
+        ? round2_(parseNumber_(pIn.sogliaCassaMinima))
+        : current.sogliaCassaMinima
+    };
+
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const recurring = readRecurringCosts_();
+    const movements = readCashMovements_();
+    const projects = readProjects_(movements);
+    const model = buildFinancialModel_(csv, merged, recurring, movements, projects, tYear);
+
+    // Scrittura sincrona dei soli 3 fogli che dipendono dai parametri (Dashboard KPI scritta UNA sola volta!)
+    writeSummarySheets_(csv, merged, projects, model, tYear, {
+      flusso: true,
+      budget: true,
+      kpi: true,
+      stagionalita: false,
+      ricaviStorici: false
+    }, false);
 
     clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(params.targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+    return buildPayload_(tYear, csv, merged, recurring, movements, projects, model, startMs, csvRes.cacheHit, pIn.omitCsv === true);
   });
 }
 
 function saveRecurringCost(item) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const inp = item || {};
+    const tYear = parseInt(inp.targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+
     const sh = getSheetFlex_('RICORRENTI', true);
-    ensureRecurringHeaders_(sh);
+    let lastRow = ensureRecurringHeaders_(sh, sh.getLastRow());
+    const rawRows = lastRow >= 3 ? sh.getRange(3, 1, lastRow - 2, 24).getValues() : [];
 
-    const lastRow = sh.getLastRow();
-    let id = item.id ? parseInt(item.id, 10) : 0;
+    let id = inp.id ? parseInt(inp.id, 10) : 0;
     let targetRow = 0;
+    let targetIdx = -1;
+    let maxId = 0;
+    let firstEmptyIdx = -1;
 
-    if (id && lastRow >= 3) {
-      const ids = sh.getRange(3, 1, lastRow - 2, 1).getValues();
-      for (let i = 0; i < ids.length; i++) {
-        if (Number(ids[i][0]) === id) { targetRow = i + 3; break; }
+    // Singola scansione in memoria per ID esistente, maxId e prima riga vuota
+    for (let i = 0; i < rawRows.length; i++) {
+      const rId = Number(rawRows[i][0]) || 0;
+      if (rId > maxId) maxId = rId;
+      if (id && rId === id) {
+        targetRow = i + 3;
+        targetIdx = i;
+      }
+      if (firstEmptyIdx === -1 && !rawRows[i][0] && !String(rawRows[i][1] || '').trim()) {
+        firstEmptyIdx = i;
       }
     }
 
     if (!targetRow) {
-      // Trova prossimo ID e prima riga vuota da riga 3
-      let maxId = 0;
-      let firstEmpty = 0;
-      if (lastRow >= 3) {
-        const rows = sh.getRange(3, 1, lastRow - 2, 2).getValues();
-        for (let i = 0; i < rows.length; i++) {
-          const rid = Number(rows[i][0]) || 0;
-          if (rid > maxId) maxId = rid;
-          if (!firstEmpty && !rows[i][0] && !String(rows[i][1] || '').trim()) {
-            firstEmpty = i + 3;
-          }
-        }
-      }
       id = id || (maxId + 1);
-      targetRow = firstEmpty || Math.max(3, lastRow + 1);
+      if (firstEmptyIdx !== -1) {
+        targetIdx = firstEmptyIdx;
+        targetRow = firstEmptyIdx + 3;
+      } else {
+        targetIdx = rawRows.length;
+        targetRow = Math.max(3, lastRow + 1);
+      }
     }
 
-    const importo = round2_(parseNumber_(item.importo));
-    const freq = String(item.frequenza || 'Mensile').trim();
-    const meseInizio = Math.max(1, Math.min(12, parseInt(item.meseInizio, 10) || 1));
-    const giorno = Math.max(1, Math.min(31, parseInt(item.giornoAddebito, 10) || 1));
-    const attivo = item.attivo === true || isTruthyFlag_(item.attivo);
+    const importo = round2_(parseNumber_(inp.importo));
+    const freq = String(inp.frequenza || 'Mensile').trim();
+    const meseInizio = Math.max(1, Math.min(12, parseInt(inp.meseInizio, 10) || 1));
+    const giorno = Math.max(1, Math.min(31, parseInt(inp.giornoAddebito, 10) || 1));
+    const attivo = inp.attivo === true || isTruthyFlag_(inp.attivo);
     const schedule = computeRecurringMonthlySchedule_(importo, freq, meseInizio, attivo);
-    const annuo = round2_(schedule.reduce(function(a, b) { return a + b; }, 0));
+    let annuo = 0;
+    for (let m = 0; m < 12; m++) annuo += schedule[m];
+    annuo = round2_(annuo);
     const equivMensile = round2_(annuo / 12);
 
     const rowData = [
       id,
-      String(item.voce || '').trim(),
-      String(item.categoria || 'Altro').trim(),
-      String(item.fornitore || '').trim(),
+      String(inp.voce || '').trim(),
+      String(inp.categoria || 'Altro').trim(),
+      String(inp.fornitore || '').trim(),
       importo,
       freq,
       meseInizio,
@@ -1231,102 +1544,161 @@ function saveRecurringCost(item) {
       attivo ? 'Sì' : 'No',
       equivMensile,
       annuo,
-      String(item.note || '').trim()
+      String(inp.note || '').trim()
     ].concat(schedule);
 
     sh.getRange(targetRow, 1, 1, 24).setValues([rowData]);
-    sh.getRange(targetRow, 5).setNumberFormat('#,##0.00');
-    sh.getRange(targetRow, 10, 1, 2).setNumberFormat('#,##0.00');
-    sh.getRange(targetRow, 13, 1, 12).setNumberFormat('#,##0.00');
+    if (targetRow > lastRow) {
+      sh.getRange(targetRow, 5).setNumberFormat('#,##0.00');
+      sh.getRange(targetRow, 10, 1, 2).setNumberFormat('#,##0.00');
+      sh.getRange(targetRow, 13, 1, 12).setNumberFormat('#,##0.00');
+    }
 
-    refreshRecurringTotalsRow_(sh);
+    rawRows[targetIdx] = rowData;
+    const recurring = parseRecurringRows_(rawRows);
+    writeRecurringTotalsRowOnly_(sh, recurring, false);
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const movements = readCashMovements_();
+    const projects = readProjects_(movements);
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    writeSummarySheets_(csv, params, projects, model, tYear, {
+      flusso: true,
+      budget: true,
+      kpi: true,
+      stagionalita: false,
+      ricaviStorici: false
+    }, false);
+
     clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(item.targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, inp.omitCsv === true);
   });
 }
 
-function deleteRecurringCost(id, targetYear) {
+function deleteRecurringCost(id, targetYear, omitCsv) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+    const numId = Number(id);
+
     const sh = getSheetFlex_('RICORRENTI', false);
-    if (!sh || sh.getLastRow() < 3) return getDashboardData(targetYear, true);
-    const ids = sh.getRange(3, 1, sh.getLastRow() - 2, 1).getValues();
-    for (let i = 0; i < ids.length; i++) {
-      if (Number(ids[i][0]) === Number(id)) {
-        sh.deleteRow(i + 3);
-        break;
+    let rawRows = [];
+    let deleted = false;
+    if (sh) {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 3) {
+        rawRows = sh.getRange(3, 1, lastRow - 2, 24).getValues();
+        for (let i = 0; i < rawRows.length; i++) {
+          if (Number(rawRows[i][0]) === numId) {
+            sh.deleteRow(i + 3);
+            rawRows.splice(i, 1);
+            deleted = true;
+            break;
+          }
+        }
       }
     }
-    refreshRecurringTotalsRow_(sh);
-    clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+
+    const recurring = parseRecurringRows_(rawRows);
+    if (sh && deleted) {
+      writeRecurringTotalsRowOnly_(sh, recurring, false);
+    }
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const movements = readCashMovements_();
+    const projects = readProjects_(movements);
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    if (deleted) {
+      writeSummarySheets_(csv, params, projects, model, tYear, {
+        flusso: true,
+        budget: true,
+        kpi: true,
+        stagionalita: false,
+        ricaviStorici: false
+      }, false);
+      clearDashboardCache();
+    }
+
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, omitCsv === true);
   });
 }
 
 function saveProject(item) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const inp = item || {};
+    const tYear = parseInt(inp.targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+
     const sh = getSheetFlex_('PROGETTI', true);
-    ensureProjectHeaders_(sh);
+    const lastRow = ensureProjectHeaders_(sh, sh.getLastRow());
+    const rawRows = lastRow >= 3 ? sh.getRange(3, 1, lastRow - 2, 16).getValues() : [];
 
-    const lastRow = sh.getLastRow();
-    let id = item.id ? String(item.id).trim() : '';
+    let id = inp.id ? String(inp.id).trim() : '';
     let targetRow = 0;
+    let targetIdx = -1;
+    let maxId = 0;
+    let firstEmptyIdx = -1;
 
-    if (id && lastRow >= 3) {
-      const ids = sh.getRange(3, 1, lastRow - 2, 1).getValues();
-      for (let i = 0; i < ids.length; i++) {
-        if (String(ids[i][0]).trim() === id) { targetRow = i + 3; break; }
+    for (let i = 0; i < rawRows.length; i++) {
+      const sid = String(rawRows[i][0] || '').trim();
+      const rid = parseInt(sid, 10) || 0;
+      if (rid > maxId) maxId = rid;
+      if (id && sid === id) {
+        targetRow = i + 3;
+        targetIdx = i;
+      }
+      if (firstEmptyIdx === -1 && !sid && !String(rawRows[i][1] || '').trim()) {
+        firstEmptyIdx = i;
       }
     }
 
     if (!targetRow) {
-      let maxId = 0;
-      let firstEmpty = 0;
-      if (lastRow >= 3) {
-        const rows = sh.getRange(3, 1, lastRow - 2, 2).getValues();
-        for (let i = 0; i < rows.length; i++) {
-          const rid = parseInt(rows[i][0], 10) || 0;
-          if (rid > maxId) maxId = rid;
-          if (!firstEmpty && !rows[i][0] && !String(rows[i][1] || '').trim()) {
-            firstEmpty = i + 3;
-          }
-        }
-      }
       id = id || String(maxId + 1);
-      targetRow = firstEmpty || Math.max(3, lastRow + 1);
+      if (firstEmptyIdx !== -1) {
+        targetIdx = firstEmptyIdx;
+        targetRow = firstEmptyIdx + 3;
+      } else {
+        targetIdx = rawRows.length;
+        targetRow = Math.max(3, lastRow + 1);
+      }
     }
 
-    const dInizio = parseDateSafe_(item.dataInizio);
-    const dFine = parseDateSafe_(item.dataFine);
-    const budEnt = round2_(parseNumber_(item.budgetEntrate));
-    const budSpe = round2_(parseNumber_(item.budgetSpese));
-    const saldoPrev = round2_(budEnt - budSpe);
-    const meseImp = Math.max(1, Math.min(12, parseInt(item.meseImputazione, 10) || (dInizio ? dInizio.getMonth() + 1 : 1)));
-
-    // Calcola reali da Movimenti Cassa per questo ID progetto
     const movements = readCashMovements_();
     let entReali = 0;
     let speReali = 0;
-    movements.forEach(function(m) {
-      if (String(m.idProgetto).trim() === id) {
-        if (m.tipo === 'Entrata') entReali += m.importo;
-        else speReali += m.importo;
+    for (let i = 0; i < movements.length; i++) {
+      if (movements[i].idProgetto === id) {
+        if (movements[i].tipo === 'Entrata') entReali += movements[i].importo;
+        else speReali += movements[i].importo;
       }
-    });
+    }
+
+    const dInizio = parseDateParts_(inp.dataInizio);
+    const dFine = parseDateParts_(inp.dataFine);
+    const budEnt = round2_(parseNumber_(inp.budgetEntrate));
+    const budSpe = round2_(parseNumber_(inp.budgetSpese));
+    const saldoPrev = round2_(budEnt - budSpe);
+    const meseImp = Math.max(1, Math.min(12, parseInt(inp.meseImputazione, 10) || (dInizio ? dInizio.m : 1)));
+
     entReali = round2_(entReali);
     speReali = round2_(speReali);
     const saldoReale = round2_(entReali - speReali);
     const scost = round2_(saldoReale - saldoPrev);
-    const esito = saldoReale > 0 ? (saldoReale >= saldoPrev ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)') : (saldoReale < 0 ? 'Negativo / Deficit' : 'In Corso');
+    const esito = computeProjectOutcome_(saldoReale, saldoPrev);
 
     const rowData = [
       id,
-      String(item.nome || '').trim(),
-      String(item.responsabile || '').trim(),
-      String(item.stato || 'In Corso').trim(),
-      dInizio ? formatIsoDate_(dInizio) : '',
-      dFine ? formatIsoDate_(dFine) : '',
+      String(inp.nome || '').trim(),
+      String(inp.responsabile || '').trim(),
+      String(inp.stato || 'In Corso').trim(),
+      dInizio ? dInizio.iso : '',
+      dFine ? dFine.iso : '',
       meseImp,
       budEnt,
       budSpe,
@@ -1336,111 +1708,234 @@ function saveProject(item) {
       saldoReale,
       scost,
       esito,
-      String(item.note || '').trim()
+      String(inp.note || '').trim()
     ];
 
     sh.getRange(targetRow, 1, 1, 16).setValues([rowData]);
-    sh.getRange(targetRow, 8, 1, 7).setNumberFormat('#,##0.00');
+    if (targetRow > lastRow) {
+      sh.getRange(targetRow, 8, 1, 7).setNumberFormat('#,##0.00');
+    }
 
-    refreshProjectRollupsAndTotals_(sh, movements);
+    rawRows[targetIdx] = rowData;
+    const projects = parseProjectRows_(rawRows, movements);
+    writeProjectTotalsRowOnly_(sh, projects, false);
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const recurring = readRecurringCosts_();
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    writeSummarySheets_(csv, params, projects, model, tYear, {
+      flusso: true,
+      budget: true,
+      kpi: true,
+      stagionalita: false,
+      ricaviStorici: false
+    }, false);
+
     clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(item.targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, inp.omitCsv === true);
   });
 }
 
-function deleteProject(id, targetYear) {
+function deleteProject(id, targetYear, omitCsv) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+    const idStr = String(id).trim();
+
     const sh = getSheetFlex_('PROGETTI', false);
-    if (!sh || sh.getLastRow() < 3) return getDashboardData(targetYear, true);
-    const ids = sh.getRange(3, 1, sh.getLastRow() - 2, 1).getValues();
-    for (let i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]).trim() === String(id).trim()) {
-        sh.deleteRow(i + 3);
-        break;
+    let rawRows = [];
+    let deleted = false;
+    if (sh) {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 3) {
+        rawRows = sh.getRange(3, 1, lastRow - 2, 16).getValues();
+        for (let i = 0; i < rawRows.length; i++) {
+          if (String(rawRows[i][0]).trim() === idStr) {
+            sh.deleteRow(i + 3);
+            rawRows.splice(i, 1);
+            deleted = true;
+            break;
+          }
+        }
       }
     }
-    refreshProjectRollupsAndTotals_(sh, readCashMovements_());
-    clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+
+    const movements = readCashMovements_();
+    const projects = parseProjectRows_(rawRows, movements);
+    if (sh && deleted) {
+      // Eliminare un progetto non cambia i rollup J:O degli altri: aggiorniamo solo la riga 2 totali!
+      writeProjectTotalsRowOnly_(sh, projects, false);
+    }
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const recurring = readRecurringCosts_();
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    if (deleted) {
+      writeSummarySheets_(csv, params, projects, model, tYear, {
+        flusso: true,
+        budget: true,
+        kpi: true,
+        stagionalita: false,
+        ricaviStorici: false
+      }, false);
+      clearDashboardCache();
+    }
+
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, omitCsv === true);
   });
 }
 
 function saveCashMovement(item) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const inp = item || {};
+    const tYear = parseInt(inp.targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+
     const sh = getSheetFlex_('MOVIMENTI', true);
-    ensureMovementHeaders_(sh);
+    const lastRow = ensureMovementHeaders_(sh, sh.getLastRow());
+    const rawRows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, 14).getValues() : [];
 
-    const lastRow = sh.getLastRow();
-    let id = item.id ? parseInt(item.id, 10) : 0;
+    let id = inp.id ? parseInt(inp.id, 10) : 0;
     let targetRow = 0;
+    let targetIdx = -1;
+    let maxId = 0;
+    let oldProjId = '';
 
-    if (id && lastRow >= 2) {
-      const ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
-      for (let i = 0; i < ids.length; i++) {
-        if (Number(ids[i][0]) === id) { targetRow = i + 2; break; }
+    // UNICA scansione di Movimenti Cassa per ID esistente, vecchio progetto e maxId
+    for (let i = 0; i < rawRows.length; i++) {
+      const rid = Number(rawRows[i][0]) || 0;
+      if (rid > maxId) maxId = rid;
+      if (id && rid === id) {
+        targetRow = i + 2;
+        targetIdx = i;
+        oldProjId = rawRows[i][8] !== '' && rawRows[i][8] !== null ? String(rawRows[i][8]).trim() : '';
       }
     }
 
     if (!targetRow) {
-      let maxId = 0;
-      if (lastRow >= 2) {
-        const ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
-        for (let i = 0; i < ids.length; i++) {
-          const rid = Number(ids[i][0]) || 0;
-          if (rid > maxId) maxId = rid;
-        }
-      }
       id = id || (maxId + 1);
+      targetIdx = rawRows.length;
       targetRow = Math.max(2, lastRow + 1);
     }
 
-    const dt = parseDateSafe_(item.data) || new Date();
-    const tipo = normalizeKey_(item.tipo).indexOf('usc') !== -1 ? 'Uscita' : 'Entrata';
-    const importo = round2_(Math.abs(parseNumber_(item.importo)));
+    const dp = parseDateParts_(inp.data) || parseDateParts_(new Date());
+    const tipo = normalizeKey_(inp.tipo).indexOf('usc') !== -1 ? 'Uscita' : 'Entrata';
+    const importo = round2_(Math.abs(parseNumber_(inp.importo)));
+    const newProjId = inp.idProgetto !== undefined && inp.idProgetto !== null ? String(inp.idProgetto).trim() : '';
 
     const rowData = [
       id,
-      formatIsoDate_(dt),
-      dt.getFullYear(),
-      dt.getMonth() + 1,
+      dp.iso,
+      dp.y,
+      dp.m,
       tipo,
-      String(item.categoria || 'Altro').trim(),
-      String(item.descrizione || '').trim(),
-      String(item.controparte || '').trim(),
-      item.idProgetto !== undefined && item.idProgetto !== null ? String(item.idProgetto).trim() : '',
+      String(inp.categoria || 'Altro').trim(),
+      String(inp.descrizione || '').trim(),
+      String(inp.controparte || '').trim(),
+      newProjId,
       importo,
-      String(item.metodoPagamento || '').trim(),
-      String(item.statoPagamento || 'Pagato').trim(),
-      item.ricorrenteRef !== undefined && item.ricorrenteRef !== null ? String(item.ricorrenteRef).trim() : '',
-      String(item.note || '').trim()
+      String(inp.metodoPagamento || '').trim(),
+      String(inp.statoPagamento || 'Pagato').trim(),
+      inp.ricorrenteRef !== undefined && inp.ricorrenteRef !== null ? String(inp.ricorrenteRef).trim() : '',
+      String(inp.note || '').trim()
     ];
 
     sh.getRange(targetRow, 1, 1, 14).setValues([rowData]);
-    sh.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
-    sh.getRange(targetRow, 10).setNumberFormat('#,##0.00');
+    if (targetRow > lastRow) {
+      sh.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
+      sh.getRange(targetRow, 10).setNumberFormat('#,##0.00');
+    }
+
+    rawRows[targetIdx] = rowData;
+    const movements = parseMovementRows_(rawRows);
+    const projects = readProjects_(movements);
+
+    // Aggiorna Progetti SOLO se il movimento era o è collegato a un progetto (solo righe interessate + totali)
+    const affectedProjIds = [];
+    if (oldProjId) affectedProjIds.push(oldProjId);
+    if (newProjId && newProjId !== oldProjId) affectedProjIds.push(newProjId);
+    if (affectedProjIds.length > 0) {
+      const shProj = getSheetFlex_('PROGETTI', false);
+      if (shProj) refreshProjectRollupsSelective_(shProj, projects, affectedProjIds, false);
+    }
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const recurring = readRecurringCosts_();
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    writeSummarySheets_(csv, params, projects, model, tYear, {
+      flusso: true,
+      budget: true,
+      kpi: true,
+      stagionalita: false,
+      ricaviStorici: false
+    }, false);
 
     clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(item.targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, inp.omitCsv === true);
   });
 }
 
-function deleteCashMovement(id, targetYear) {
+function deleteCashMovement(id, targetYear, omitCsv) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+    const numId = Number(id);
+
     const sh = getSheetFlex_('MOVIMENTI', false);
-    if (!sh || sh.getLastRow() < 2) return getDashboardData(targetYear, true);
-    const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
-    for (let i = 0; i < ids.length; i++) {
-      if (Number(ids[i][0]) === Number(id)) {
-        sh.deleteRow(i + 2);
-        break;
+    let rawRows = [];
+    let oldProjId = '';
+    let deleted = false;
+    if (sh) {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 2) {
+        rawRows = sh.getRange(2, 1, lastRow - 1, 14).getValues();
+        for (let i = 0; i < rawRows.length; i++) {
+          if (Number(rawRows[i][0]) === numId) {
+            oldProjId = rawRows[i][8] !== '' && rawRows[i][8] !== null ? String(rawRows[i][8]).trim() : '';
+            sh.deleteRow(i + 2);
+            rawRows.splice(i, 1);
+            deleted = true;
+            break;
+          }
+        }
       }
     }
-    clearDashboardCache();
-    syncAllSummarySheets();
-    return getDashboardData(targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true);
+
+    const movements = parseMovementRows_(rawRows);
+    const projects = readProjects_(movements);
+
+    if (deleted && oldProjId) {
+      const shProj = getSheetFlex_('PROGETTI', false);
+      if (shProj) refreshProjectRollupsSelective_(shProj, projects, [oldProjId], false);
+    }
+
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const recurring = readRecurringCosts_();
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    if (deleted) {
+      writeSummarySheets_(csv, params, projects, model, tYear, {
+        flusso: true,
+        budget: true,
+        kpi: true,
+        stagionalita: false,
+        ricaviStorici: false
+      }, false);
+      clearDashboardCache();
+    }
+
+    return buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, omitCsv === true);
   });
 }
 
@@ -1448,54 +1943,84 @@ function deleteCashMovement(id, targetYear) {
  * Materializza i costi ricorrenti attivi previsti in (anno, mese) dentro
  * Movimenti Cassa, saltando quelli già registrati (match su Ricorrente_Ref + Anno + Mese).
  */
-function generaMovimentiDaRicorrenti(anno, mese, statoPagamento, targetYear) {
+function generaMovimentiDaRicorrenti(anno, mese, statoPagamento, targetYear, omitCsv) {
   return withLock_(function() {
+    const startMs = Date.now();
     const yr = parseInt(anno, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
     const ms = Math.max(1, Math.min(12, parseInt(mese, 10) || 1));
+    const tYear = parseInt(targetYear, 10) || yr;
     const stato = statoPagamento || 'Previsto';
 
-    const rec = readRecurringCosts_();
-    const mov = readCashMovements_();
+    const recurring = readRecurringCosts_();
+    const sh = getSheetFlex_('MOVIMENTI', true);
+    const lastRow = ensureMovementHeaders_(sh, sh.getLastRow());
+    const rawRows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, 14).getValues() : [];
+
     const existingKeys = {};
     let maxId = 0;
-    mov.forEach(function(m) {
-      if (m.id > maxId) maxId = m.id;
-      if (m.ricorrenteRef) existingKeys[m.ricorrenteRef + '|' + m.anno + '|' + m.mese] = true;
-    });
+    for (let i = 0; i < rawRows.length; i++) {
+      const r = rawRows[i];
+      const rid = Number(r[0]) || 0;
+      if (rid > maxId) maxId = rid;
+      const ricRef = r[12] !== '' && r[12] !== null ? String(r[12]).trim() : '';
+      if (ricRef) {
+        const dp = parseDateParts_(r[1]);
+        const my = dp ? dp.y : (parseInt(r[2], 10) || 0);
+        const mm = dp ? dp.m : (parseInt(r[3], 10) || 0);
+        existingKeys[ricRef + '|' + my + '|' + mm] = true;
+      }
+    }
 
-    const sh = getSheetFlex_('MOVIMENTI', true);
-    ensureMovementHeaders_(sh);
-
+    const maxDay = daysInMonth_(yr, ms);
     const newRows = [];
-    rec.forEach(function(c) {
-      if (!c.attivo) return;
+    for (let i = 0; i < recurring.length; i++) {
+      const c = recurring[i];
+      if (!c.attivo) continue;
       const amt = c.mesi[ms - 1] || 0;
-      if (amt <= 0) return;
+      if (amt <= 0) continue;
       const key = String(c.id) + '|' + yr + '|' + ms;
-      if (existingKeys[key]) return;
+      if (existingKeys[key]) continue;
       maxId++;
-      const maxDay = new Date(yr, ms, 0).getDate();
       const day = Math.min(c.giornoAddebito || 1, maxDay);
-      const dtStr = formatIsoDate_(new Date(yr, ms - 1, day));
-      newRows.push([
+      const dtStr = formatIsoYMD_(yr, ms, day);
+      const newRow = [
         maxId, dtStr, yr, ms, 'Uscita', c.categoria || 'Costi Ricorrenti',
         c.voce, c.fornitore || '', '', round2_(amt), '', stato, String(c.id),
         'Generato da costo ricorrente (' + c.frequenza + ')'
-      ]);
-    });
+      ];
+      newRows.push(newRow);
+      rawRows.push(newRow);
+    }
 
     if (newRows.length > 0) {
-      const startRow = Math.max(2, sh.getLastRow() + 1);
+      const startRow = Math.max(2, lastRow + 1);
       sh.getRange(startRow, 1, newRows.length, 14).setValues(newRows);
       sh.getRange(startRow, 2, newRows.length, 1).setNumberFormat('yyyy-mm-dd');
       sh.getRange(startRow, 10, newRows.length, 1).setNumberFormat('#,##0.00');
     }
 
-    clearDashboardCache();
-    syncAllSummarySheets();
+    const movements = parseMovementRows_(rawRows);
+    const projects = readProjects_(movements);
+    const params = readConfigParams_();
+    const csvRes = getCsvSummaryCached_(false);
+    const csv = csvRes.summary;
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    if (newRows.length > 0) {
+      // Nessun progetto viene toccato dai ricorrenti automatici
+      writeSummarySheets_(csv, params, projects, model, tYear, {
+        flusso: true,
+        budget: true,
+        kpi: true,
+        stagionalita: false,
+        ricaviStorici: false
+      }, false);
+      clearDashboardCache();
+    }
+
     return {
       createdCount: newRows.length,
-      data: getDashboardData(targetYear || yr, true)
+      data: buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, omitCsv === true)
     };
   });
 }
@@ -1506,11 +2031,14 @@ function generaMovimentiDaRicorrenti(anno, mese, statoPagamento, targetYear) {
 
 function importCsvRows(csvText, mode, targetYear) {
   return withLock_(function() {
+    const startMs = Date.now();
+    const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+
     if (!csvText || !String(csvText).trim()) {
       throw new Error('File CSV vuoto o non valido.');
     }
     const cleanText = String(csvText).replace(/^\uFEFF/, '');
-    const firstLine = cleanText.split(/\r?\n/)[0] || '';
+    const firstLine = cleanText.split(/\r?\n/, 1)[0] || '';
     const delimiter = (firstLine.split(';').length >= firstLine.split(',').length) ? ';' : ',';
     const parsed = Utilities.parseCsv(cleanText, delimiter);
 
@@ -1531,19 +2059,22 @@ function importCsvRows(csvText, mode, targetYear) {
     const outRows = [];
     for (let i = 1; i < parsed.length; i++) {
       const r = parsed[i];
-      if (!r || r.length < 3 || r.join('').trim() === '') continue;
-      // Normalizza a 18 colonne
+      if (!r || r.length < 3) continue;
+      let hasText = false;
+      for (let c = 0; c < Math.min(18, r.length); c++) {
+        if (r[c] !== undefined && r[c] !== null && String(r[c]).trim() !== '') { hasText = true; break; }
+      }
+      if (!hasText) continue;
+
       const row = new Array(18).fill('');
       for (let c = 0; c < Math.min(18, r.length); c++) {
         row[c] = String(r[c] === undefined || r[c] === null ? '' : r[c]).trim();
       }
-      const d0 = parseDateSafe_(row[idxDal]);
-      const d1 = parseDateSafe_(row[idxAl]);
-      row[idxDal] = d0 ? formatIsoDate_(d0) : row[idxDal];
-      row[idxAl] = d1 ? formatIsoDate_(d1) : row[idxAl];
-      // VALORE come float puro (impedisce conversione a durata PT..H!)
-      const valFloat = round2_(parseNumber_(row[idxVal]));
-      row[idxVal] = valFloat;
+      const d0 = parseDateParts_(row[idxDal]);
+      const d1 = parseDateParts_(row[idxAl]);
+      row[idxDal] = d0 ? d0.iso : row[idxDal];
+      row[idxAl] = d1 ? d1.iso : row[idxAl];
+      row[idxVal] = round2_(parseNumber_(row[idxVal]));
       outRows.push(row);
     }
 
@@ -1556,369 +2087,530 @@ function importCsvRows(csvText, mode, targetYear) {
 
     let importedCount = 0;
     let skippedCount = 0;
+    let newLastRow = sh.getLastRow();
 
-    if (mode === 'append' && sh.getLastRow() >= 2) {
-      const existing = sh.getRange(2, 1, sh.getLastRow() - 1, 18).getValues();
+    if (mode === 'append' && newLastRow >= 2) {
+      const existing = sh.getRange(2, 1, newLastRow - 1, 18).getValues();
       const seen = {};
-      existing.forEach(function(er) {
-        const ed0 = parseDateSafe_(er[idxDal]);
-        const ed1 = parseDateSafe_(er[idxAl]);
+      for (let i = 0; i < existing.length; i++) {
+        const er = existing[i];
+        const ed0 = parseDateParts_(er[idxDal]);
+        const ed1 = parseDateParts_(er[idxAl]);
         const ev = round2_(parseNumber_(er[idxVal]));
-        const key = [er[idxNome], er[idxCog], String(er[idxEmail] || '').toLowerCase(), er[idxAbb], ed0 ? formatIsoDate_(ed0) : er[idxDal], ed1 ? formatIsoDate_(ed1) : er[idxAl], ev].join('|');
+        const key = er[idxNome] + '|' + er[idxCog] + '|' + String(er[idxEmail] || '').toLowerCase() + '|' +
+          er[idxAbb] + '|' + (ed0 ? ed0.iso : er[idxDal]) + '|' + (ed1 ? ed1.iso : er[idxAl]) + '|' + ev;
         seen[key] = true;
-      });
+      }
       const toAppend = [];
-      outRows.forEach(function(nr) {
-        const key = [nr[idxNome], nr[idxCog], String(nr[idxEmail] || '').toLowerCase(), nr[idxAbb], nr[idxDal], nr[idxAl], nr[idxVal]].join('|');
-        if (seen[key]) { skippedCount++; return; }
+      for (let i = 0; i < outRows.length; i++) {
+        const nr = outRows[i];
+        const key = nr[idxNome] + '|' + nr[idxCog] + '|' + String(nr[idxEmail] || '').toLowerCase() + '|' +
+          nr[idxAbb] + '|' + nr[idxDal] + '|' + nr[idxAl] + '|' + nr[idxVal];
+        if (seen[key]) { skippedCount++; continue; }
         seen[key] = true;
         toAppend.push(nr);
-      });
+      }
       if (toAppend.length > 0) {
-        const startRow = sh.getLastRow() + 1;
-        sh.getRange(startRow, 1, toAppend.length, 18).setValues(toAppend);
-        sh.getRange(startRow, 10, toAppend.length, 2).setNumberFormat('yyyy-mm-dd');
+        const startRow = newLastRow + 1;
+        // Forza formato testo per date ISO e numero puro per VALORE (anti-bug durate PT..H)
+        sh.getRange(startRow, 10, toAppend.length, 2).setNumberFormat('@');
         sh.getRange(startRow, 18, toAppend.length, 1).setNumberFormat('0.00');
+        sh.getRange(startRow, 1, toAppend.length, 18).setValues(toAppend);
+        sh.getRange(startRow, 18, toAppend.length, 1).setNumberFormat('0.00');
+        newLastRow += toAppend.length;
       }
       importedCount = toAppend.length;
     } else {
-      // Modalità sostituzione completa (raccomandata per export completo App Palestre)
       sh.clearContents();
       sh.getRange(1, 1, 1, 18).setValues([stdHeaders]);
       if (outRows.length > 0) {
-        // Forza formato numerico PRIMA e DOPO la scrittura per sicurezza locale IT
         sh.getRange(2, 10, outRows.length, 2).setNumberFormat('@');
         sh.getRange(2, 18, outRows.length, 1).setNumberFormat('0.00');
         sh.getRange(2, 1, outRows.length, 18).setValues(outRows);
         sh.getRange(2, 18, outRows.length, 1).setNumberFormat('0.00');
       }
       importedCount = outRows.length;
+      newLastRow = outRows.length + 1;
     }
 
+    // UNICA rianalisi CSV post-import + aggiornamento cache chunkata
+    clearCsvCache_();
+    const csv = analyzeImportCsv_(sh, newLastRow);
+    csv._sheetLastRow = newLastRow;
+    try {
+      putChunkedCache_(CacheService.getScriptCache(), DASH_CONFIG.CSV_CACHE_BASE, csv, DASH_CONFIG.CSV_CACHE_TTL_SEC);
+    } catch (e) {}
+
+    const params = readConfigParams_();
+    const recurring = readRecurringCosts_();
+    const movements = readCashMovements_();
+    const projects = readProjects_(movements);
+    const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
+
+    // Scrittura sincrona dei 5 fogli dipendenti da Import CSV (forza formati solo su import CSV)
+    writeSummarySheets_(csv, params, projects, model, tYear, {
+      flusso: true,
+      budget: true,
+      kpi: true,
+      stagionalita: true,
+      ricaviStorici: true
+    }, true);
+
     clearDashboardCache();
-    syncAllSummarySheets();
     return {
       importedCount: importedCount,
       skippedCount: skippedCount,
       mode: mode || 'replace',
-      data: getDashboardData(targetYear || DASH_CONFIG.DEFAULT_TARGET_YEAR, true)
+      data: buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, false, false)
     };
   });
 }
 
 /* ============================================================================
- * 9. SINCRONIZZAZIONE E RIGENERAZIONE DI TUTTI I FOGLI RIEPILOGO
+ * 9. SINCRONIZZAZIONE E SCRITTURA SELETTIVA DEI FOGLI RIEPILOGO
  * ============================================================================ */
 
-function ensureRecurringHeaders_(sh) {
-  if (sh.getLastRow() >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return;
+function ensureRecurringHeaders_(sh, knownLastRow) {
+  const lastRow = knownLastRow !== undefined ? knownLastRow : sh.getLastRow();
+  if (lastRow >= 3) return lastRow;
+  if (lastRow >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return lastRow;
   const headers = [
     'ID_Costo','Voce_Costo','Categoria','Fornitore','Importo_Singola_Scadenza',
     'Frequenza','Mese_Inizio','Giorno_Addebito','Attivo','Equivalente_Mensile',
     'Impatto_Annuo_Stimato','Note','1','2','3','4','5','6','7','8','9','10','11','12'
   ];
-  sh.getRange(1, 1, 1, 24).setValues([headers]);
-  sh.getRange(2, 1, 1, 24).setValues([['TOTALE COSTI RICORRENTI ATTIVI','','','','','','','','',0,0,'',0,0,0,0,0,0,0,0,0,0,0,0]]);
+  sh.getRange(1, 1, 2, 24).setValues([
+    headers,
+    ['TOTALE COSTI RICORRENTI ATTIVI','','','','','','','','',0,0,'',0,0,0,0,0,0,0,0,0,0,0,0]
+  ]);
+  return 2;
 }
 
-function refreshRecurringTotalsRow_(sh) {
-  const list = readRecurringCosts_();
+function writeRecurringTotalsRowOnly_(sh, recurringList, applyFormats) {
   const sumM = [0,0,0,0,0,0,0,0,0,0,0,0];
   let sumEq = 0;
   let sumAnn = 0;
-  list.forEach(function(c) {
-    if (!c.attivo) return;
+  for (let i = 0; i < recurringList.length; i++) {
+    const c = recurringList[i];
+    if (!c.attivo) continue;
     sumEq += c.equivMensile;
     sumAnn += c.impattoAnnuo;
     for (let m = 0; m < 12; m++) sumM[m] += c.mesi[m];
-  });
+  }
   sh.getRange(2, 1, 1, 24).setValues([[
     'TOTALE COSTI RICORRENTI ATTIVI','','','','','','','','',
     round2_(sumEq), round2_(sumAnn), ''
   ].concat(sumM.map(round2_))]);
-  sh.getRange(2, 10, 1, 2).setNumberFormat('#,##0.00');
-  sh.getRange(2, 13, 1, 12).setNumberFormat('#,##0.00');
+  if (applyFormats) {
+    sh.getRange(2, 10, 1, 2).setNumberFormat('#,##0.00');
+    sh.getRange(2, 13, 1, 12).setNumberFormat('#,##0.00');
+  }
 }
 
-function ensureProjectHeaders_(sh) {
-  if (sh.getLastRow() >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return;
+function ensureProjectHeaders_(sh, knownLastRow) {
+  const lastRow = knownLastRow !== undefined ? knownLastRow : sh.getLastRow();
+  if (lastRow >= 3) return lastRow;
+  if (lastRow >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return lastRow;
   const headers = [
     'ID_Progetto','Nome_Progetto','Responsabile','Stato','Data_Inizio','Data_Fine_Prevista',
     'Mese_Imputazione_Budget','Budget_Entrate_Previste','Budget_Spese_Previste','Saldo_Previsto',
     'Entrate_Reali','Spese_Reali','Saldo_Reale','Scostamento_Budget','Esito','Note'
   ];
-  sh.getRange(1, 1, 1, 16).setValues([headers]);
-  sh.getRange(2, 1, 1, 16).setValues([['TOTALE PROGETTI','','','','','','',0,0,0,0,0,0,0,'In Pareggio','']]);
+  sh.getRange(1, 1, 2, 16).setValues([
+    headers,
+    ['TOTALE PROGETTI','','','','','','',0,0,0,0,0,0,0,'In Pareggio','']
+  ]);
+  return 2;
 }
 
-function refreshProjectRollupsAndTotals_(sh, movements) {
-  const lastRow = sh.getLastRow();
-  if (lastRow < 2) return;
-  const movByProj = {};
-  (movements || []).forEach(function(m) {
-    if (!m.idProgetto) return;
-    if (!movByProj[m.idProgetto]) movByProj[m.idProgetto] = { ent: 0, usc: 0 };
-    if (m.tipo === 'Entrata') movByProj[m.idProgetto].ent += m.importo;
-    else movByProj[m.idProgetto].usc += m.importo;
-  });
-
-  let tBE = 0, tBS = 0, tSP = 0, tER = 0, tSR = 0, tSReal = 0;
-  if (lastRow >= 3) {
-    const rows = sh.getRange(3, 1, lastRow - 2, 16).getValues();
-    for (let i = 0; i < rows.length; i++) {
-      const id = String(rows[i][0] || '').trim();
-      const nome = String(rows[i][1] || '').trim();
-      if (!id && !nome) continue;
-      const be = round2_(parseNumber_(rows[i][7]));
-      const bs = round2_(parseNumber_(rows[i][8]));
-      const sp = round2_(be - bs);
-      const real = movByProj[id] || { ent: 0, usc: 0 };
-      const er = round2_(real.ent);
-      const sr = round2_(real.usc);
-      const sreal = round2_(er - sr);
-      const scost = round2_(sreal - sp);
-      let esito = 'In Pareggio';
-      if (sreal > 0.005) esito = (sreal >= sp ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)');
-      else if (sreal < -0.005) esito = 'Negativo / Deficit';
-      else if (sp > 0) esito = 'In Corso (Sotto Budget)';
-
-      rows[i][9] = sp;
-      rows[i][10] = er;
-      rows[i][11] = sr;
-      rows[i][12] = sreal;
-      rows[i][13] = scost;
-      rows[i][14] = esito;
-
-      tBE += be; tBS += bs; tSP += sp; tER += er; tSR += sr; tSReal += sreal;
-    }
-    sh.getRange(3, 1, rows.length, 16).setValues(rows);
-    sh.getRange(3, 8, rows.length, 7).setNumberFormat('#,##0.00');
-  }
-
-  const totScost = round2_(tSReal - tSP);
-  const totEsito = tSReal > 0.005 ? (tSReal >= tSP ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)') : (tSReal < -0.005 ? 'Negativo / Deficit' : 'In Pareggio');
+function writeProjectTotalsRowOnly_(sh, projects, applyFormats) {
+  const tot = sumProjectsTotals_(projects);
+  const totScost = round2_(tot.saldoReale - tot.saldoPrevisto);
+  const totEsito = tot.saldoReale > 0.005
+    ? (tot.saldoReale >= tot.saldoPrevisto ? 'In Budget / Positivo' : 'Positivo (Sotto Budget)')
+    : (tot.saldoReale < -0.005 ? 'Negativo / Deficit' : 'In Pareggio');
   sh.getRange(2, 1, 1, 16).setValues([[
     'TOTALE PROGETTI','','','','','','',
-    round2_(tBE), round2_(tBS), round2_(tSP),
-    round2_(tER), round2_(tSR), round2_(tSReal),
+    tot.budgetEntrate, tot.budgetSpese, tot.saldoPrevisto,
+    tot.entrateReali, tot.speseReali, tot.saldoReale,
     totScost, totEsito, ''
   ]]);
-  sh.getRange(2, 8, 1, 7).setNumberFormat('#,##0.00');
+  if (applyFormats) {
+    sh.getRange(2, 8, 1, 7).setNumberFormat('#,##0.00');
+  }
 }
 
-function ensureMovementHeaders_(sh) {
-  if (sh.getLastRow() >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return;
+/**
+ * Aggiorna solo le colonne calcolate J:O (6 colonne) dei progetti indicati
+ * (oppure di tutti se `affectedIds === null`) + riga 2 totali, senza toccare A:I né P.
+ */
+function refreshProjectRollupsSelective_(sh, projects, affectedIds, applyFormats) {
+  if (!sh) return;
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return;
+
+  if (lastRow >= 3 && projects.length > 0) {
+    if (affectedIds === null) {
+      // Riscrittura compatta di J:O preservando eventuali righe vuote intermedie
+      const minRow = projects[0].rowIndex;
+      const maxRow = projects[projects.length - 1].rowIndex;
+      const span = maxRow - minRow + 1;
+      const currentBlock = span === projects.length
+        ? new Array(span)
+        : sh.getRange(minRow, 10, span, 6).getValues();
+      for (let i = 0; i < projects.length; i++) {
+        const p = projects[i];
+        currentBlock[p.rowIndex - minRow] = [
+          p.saldoPrevisto, p.entrateReali, p.speseReali, p.saldoReale, p.scostamento, p.esito
+        ];
+      }
+      sh.getRange(minRow, 10, span, 6).setValues(currentBlock);
+      if (applyFormats) {
+        sh.getRange(minRow, 8, span, 7).setNumberFormat('#,##0.00');
+      }
+    } else {
+      const affectedMap = {};
+      for (let i = 0; i < affectedIds.length; i++) affectedMap[String(affectedIds[i]).trim()] = true;
+      for (let i = 0; i < projects.length; i++) {
+        const p = projects[i];
+        if (!affectedMap[p.id]) continue;
+        sh.getRange(p.rowIndex, 10, 1, 6).setValues([[
+          p.saldoPrevisto, p.entrateReali, p.speseReali, p.saldoReale, p.scostamento, p.esito
+        ]]);
+      }
+    }
+  }
+  writeProjectTotalsRowOnly_(sh, projects, applyFormats);
+}
+
+function ensureMovementHeaders_(sh, knownLastRow) {
+  const lastRow = knownLastRow !== undefined ? knownLastRow : sh.getLastRow();
+  if (lastRow >= 2) return lastRow;
+  if (lastRow >= 1 && String(sh.getRange(1, 1).getValue()).trim() !== '') return lastRow;
   const headers = [
     'ID_Movimento','Data','Anno','Mese','Tipo','Categoria','Descrizione',
     'Controparte','ID_Progetto','Importo_EUR','Metodo_Pagamento',
     'Stato_Pagamento','Ricorrente_Ref','Note'
   ];
   sh.getRange(1, 1, 1, 14).setValues([headers]);
+  return 1;
 }
 
 /**
- * Ricostruisce tutti i fogli calcolati/riepilogo leggendo dalle fonti vive:
- *   Import CSV + Costi Ricorrenti + Progetti + Movimenti Cassa + Parametri Dashboard KPI.
+ * Scrive una matrice sul foglio senza clearContents() preventivi (sicuro per
+ * formule esterne che referenziano il foglio) e applica i formati numerici
+ * solo quando richiesto o quando il foglio è nuovo/espanso.
  */
-function syncAllSummarySheets() {
+function writeMatrixSmart_(sh, matrix, numCols, formatFn, forceFormats, clearTrailingRows) {
+  const prevLastRow = sh.getLastRow();
+  const newRows = matrix.length;
+  if (newRows > 0) {
+    sh.getRange(1, 1, newRows, numCols).setValues(matrix);
+  }
+  if (clearTrailingRows && prevLastRow > newRows) {
+    sh.getRange(newRows + 1, 1, prevLastRow - newRows, numCols).clearContent();
+  }
+  if (formatFn && (forceFormats || prevLastRow === 0 || prevLastRow < newRows)) {
+    formatFn(sh, newRows, numCols);
+  }
+}
+
+function writeSummarySheets_(csv, params, projects, model, targetYear, targets, forceFormats) {
+  const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+  const baseYear = tYear - 1;
+  const prevYear = tYear - 2;
+
+  // 1. Flusso Cassa CE
+  if (targets.flusso) {
+    const shFlusso = getSheetFlex_('FLUSSO', true);
+    const flussoMatrix = [[
+      'Periodo','Anno','Mese_Num','Mese_Nome','Ricavi_Abb_DAL','Ricavi_Abb_Competenza',
+      'Altre_Entrate_Manuali','Totale_Entrate_Cassa','Costi_Ricorrenti','Uscite_Manuali_Cassa',
+      'Uscite_Progetti_Budget','Totale_Uscite_Cassa','Margine_Cassa_Mensile','Margine_CE_Competenza',
+      'Tasse_Stimate','Cassa_Cumulata','Scostamento_vs_Soglia','Stato_Mese'
+    ]];
+    for (let i = 0; i < model.flowRows.length; i++) {
+      const r = model.flowRows[i];
+      flussoMatrix.push([
+        r.periodo, r.anno, r.meseNum, r.meseNome,
+        r.isBudget ? r.ricaviBudgetDal : r.ricaviDal,
+        r.ricaviComp, r.isBudget ? r.entrateProgettiBudget : r.altreEntrateManuali,
+        r.totaleEntratePreviste, r.costiRicorrenti, r.usciteManuali,
+        r.usciteProgettiBudget, r.totaleUscitePreviste,
+        r.margineCassa, r.margineCE, r.tasseStimate,
+        r.cassaCumulata, r.scostamentoSoglia, r.stato
+      ]);
+    }
+    writeMatrixSmart_(shFlusso, flussoMatrix, 18, function(sh, nRows) {
+      if (nRows > 1) sh.getRange(2, 5, nRows - 1, 13).setNumberFormat('#,##0.00');
+    }, forceFormats, true);
+  }
+
+  // 2. Budget anno target
+  if (targets.budget) {
+    const shBud = getSheetFlex_('BUDGET', true);
+    const budMatrix = [
+      ['BUDGET PREVISIONALE ' + tYear + ' - CONTO ECONOMICO E CASSA MENSILE', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+      ['Run-Rate FY' + model.baseYear + ' (EUR)', model.runRateBaseYear, 'Crescita ' + tYear + ' %', params.crescitaBudgetPct, 'Budget Ricavi ' + tYear, model.budgetRicaviTotal, 'Cassa Iniziale ' + tYear, model.cassaInizialeTarget, '', '', '', '', '', ''],
+      ['Voce'].concat(MESI_BREVE_IT).concat(['Totale'])
+    ];
+
+    function pushBudRow_(label, key, isPct, isEndBal) {
+      const arr = [];
+      let sum = 0;
+      for (let m = 0; m < 12; m++) {
+        const v = model.budgetRows[m][key];
+        arr.push(v);
+        sum += v;
+      }
+      budMatrix.push([label].concat(arr).concat([isPct ? 1 : (isEndBal ? arr[11] : round2_(sum))]));
+    }
+    pushBudRow_('Quota Stagionalità % (2022–2025)', 'quotaPct', true, false);
+    pushBudRow_('Ricavi Abbonamenti Budget ' + tYear + ' (DAL)', 'ricaviBudgetDal', false, false);
+    pushBudRow_('Ricavi Già Contrattualizzati ' + tYear + ' (DAL)', 'giaContrattualizzatiDal', false, false);
+    pushBudRow_('Gap da Coprire con Nuove Vendite', 'gapNuoveVendite', false, false);
+    pushBudRow_('Ricavi Competenza Contrattualizzati (Pro-Rata)', 'compContrattualizzata', false, false);
+    pushBudRow_('Altre Entrate da Progetti Previste', 'altreEntrateProgetti', false, false);
+    pushBudRow_('Totale Entrate Previste ' + tYear, 'totaleEntrate', false, false);
+    pushBudRow_('Costi Ricorrenti Previsti', 'costiRicorrenti', false, false);
+    pushBudRow_('Spese da Progetti Previste', 'speseProgetti', false, false);
+    pushBudRow_('Totale Uscite Previste ' + tYear, 'totaleUscite', false, false);
+    pushBudRow_('Margine Operativo Mensile Previsto', 'margineOperativo', false, false);
+    pushBudRow_('Tasse Stimate (su Margine Positivo)', 'tasseStimate', false, false);
+    pushBudRow_('Flusso di Cassa Netto Previsto', 'flussoNetto', false, false);
+    pushBudRow_('Cassa Cumulata Prevista', 'cassaCumulata', false, true);
+
+    writeMatrixSmart_(shBud, budMatrix, 14, function(sh, nRows) {
+      sh.getRange(2, 2).setNumberFormat('#,##0.00');
+      sh.getRange(2, 4).setNumberFormat('0.00%');
+      sh.getRange(2, 6).setNumberFormat('#,##0.00');
+      sh.getRange(2, 8).setNumberFormat('#,##0.00');
+      sh.getRange(4, 2, 1, 13).setNumberFormat('0.00%');
+      sh.getRange(5, 2, nRows - 4, 13).setNumberFormat('#,##0.00');
+    }, forceFormats, false);
+  }
+
+  // 3. Dashboard KPI (scrive esattamente A1:D27 senza toccare eventuali note in E+ o righe 28+)
+  if (targets.kpi) {
+    const shKpi = getSheetFlex_('KPI', true);
+    const yPrev = csv.byYearStats[prevYear] || { dal: 0, comp: 0, nAbb: 0, clientiUnici: 0, ticketMedioPos: 0 };
+    const yBase = csv.byYearStats[baseYear] || { dal: 0, comp: 0, nAbb: 0, clientiUnici: 0, ticketMedioPos: 0 };
+    const yTarget = csv.byYearStats[tYear] || { dal: 0, comp: 0 };
+    let cBaseEnd = 0;
+    for (let i = 0; i < model.flowRows.length; i++) {
+      const fr = model.flowRows[i];
+      if (fr.anno === baseYear && fr.meseNum === 12) { cBaseEnd = fr.cassaCumulata; break; }
+    }
+    const cTargetEnd = (model.budgetRows[11] || {}).cassaCumulata || 0;
+    const projTot = sumProjectsTotals_(projects);
+
+    const kpiBlock = [
+      ['PARAMETRI CONFIGURABILI', 'Valore', 'Note', ''],
+      ['Cassa Iniziale (01/01/2025)', params.cassaIniziale, 'Saldo iniziale editabile (EUR)', ''],
+      ['Crescita Ricavi Budget ' + tYear + ' %', params.crescitaBudgetPct, 'Driver crescita su Run-Rate ' + baseYear, ''],
+      ['Aliquota Fiscale Stimata %', params.aliquotaFiscalePct, 'Impatto fiscale su margine positivo', ''],
+      ['Soglia Alert Cassa Minima (EUR)', params.sogliaCassaMinima, 'Soglia minima di liquidità', ''],
+      ['Run-Rate Stagionalizzato FY' + baseYear, model.runRateBaseYear, 'Stima automatica FY' + baseYear + ' (Gen-Nov + Dic stagionalizzato)', ''],
+      ['ALERT AUDIT CSV (' + csv.audit.refDate + ')', 'Metrica', 'Dettaglio Riconciliazione', ''],
+      ['Righe Duplicate Esatte', csv.audit.duplicateCount, 'Somma € ' + round2_(csv.audit.duplicateSum), ''],
+      ['Righe con Valore €0,00', csv.audit.zeroCount, 'Inclusi omaggi, Drop In e Gift', ''],
+      ['Righe con Data DAL Futura', csv.audit.futureCount, 'Valore € ' + round2_(csv.audit.futureSum), ''],
+      ['Contratti Attivi', csv.audit.activeCount, csv.audit.activeUniqueClients + ' clienti unici | € ' + csv.audit.activeValue + ' (' + csv.audit.expiryBuckets.le30.count + ' scad. <=30gg)', ''],
+      ['Residuo Competenza 2028+', csv.compBeyond2027, 'Quota pro-rata oltre 2027', ''],
+      ['Celle VALORE corrotte (Durata)', csv.corruptedDurationCount, csv.corruptedDurationCount ? 'Usare Importa CSV nella Web App!' : 'OK - tutte numeriche', ''],
+      ['QUADRO KPI RIEPILOGATIVO', 'Valore', 'Confronto / Target', 'Fonte / Stato'],
+      ['Ricavi Storici Totali CSV (DAL)', csv.totalDal, csv.totalComp, 'Quadratura diff: € ' + round2_(csv.totalDal - csv.totalComp)],
+      ['Ricavi ' + prevYear + ' (DAL)', yPrev.dal, yPrev.nAbb, yPrev.clientiUnici + ' clienti unici'],
+      ['Ricavi ' + baseYear + ' Consuntivo (DAL)', yBase.dal, yPrev.dal ? round4_(yBase.dal / yPrev.dal - 1) : 0, yBase.nAbb + ' abb. | ' + yBase.clientiUnici + ' clienti'],
+      ['Ricavi ' + baseYear + ' Competenza Pro-Rata', yBase.comp, yPrev.comp ? round4_(yBase.comp / yPrev.comp - 1) : 0, 'Pro-rata DAL–AL'],
+      ['Stima FY' + baseYear + ' Stagionalizzata', model.runRateBaseYear, yPrev.dal ? round4_(model.runRateBaseYear / yPrev.dal - 1) : 0, 'Gen–Nov + Dic stagionalizzato'],
+      ['Budget Ricavi ' + tYear + ' (DAL)', model.budgetRicaviTotal, params.crescitaBudgetPct, 'Target su Run-Rate ' + baseYear],
+      ['Ricavi Contrattualizzati ' + tYear + ' (Comp.)', yTarget.comp || 0, model.budgetRicaviTotal ? round4_((yTarget.comp || 0) / model.budgetRicaviTotal) : 0, 'Copertura da contratti attivi'],
+      ['Ticket Medio ' + baseYear + ' (Positivo)', yBase.ticketMedioPos, yPrev.ticketMedioPos, 'vs ' + prevYear],
+      ['Valore Contratti Attivi', csv.audit.activeValue, csv.audit.activeCount, 'Contratti attivi non terminati'],
+      ['Costi Ricorrenti Annui Stimati', model.recAnnualTotal, round2_(model.recAnnualTotal / 12), 'Equivalente mensile in col. C (attivi dal 2026)'],
+      ['Saldo Progetti (Previsto vs Reale)', projTot.saldoPrevisto, projTot.saldoReale, projects.length + ' progetti registrati'],
+      ['Cassa Cumulata Fine ' + baseYear, cBaseEnd, params.sogliaCassaMinima, cBaseEnd >= params.sogliaCassaMinima ? 'Sopra Soglia' : 'Sotto Soglia'],
+      ['Cassa Cumulata Prevista Fine ' + tYear, cTargetEnd, round2_(cTargetEnd - cBaseEnd), cTargetEnd >= params.sogliaCassaMinima ? 'Sopra Soglia' : 'Sotto Soglia']
+    ];
+    writeMatrixSmart_(shKpi, kpiBlock, 4, function(sh) {
+      sh.getRange(2, 2).setNumberFormat('#,##0.00');
+      sh.getRange(3, 2, 2, 1).setNumberFormat('0.00%');
+      sh.getRange(5, 2, 2, 1).setNumberFormat('#,##0.00');
+      sh.getRange(15, 2, 13, 1).setNumberFormat('#,##0.00');
+      sh.getRange(17, 3, 5, 1).setNumberFormat('0.00%');
+    }, forceFormats, false);
+  }
+
+  // 4. Matrice Stagionalità (dipende SOLO da Import CSV / targetYear)
+  if (targets.stagionalita) {
+    const shStag = getSheetFlex_('STAGIONALITA', true);
+    const maxStagYear = Math.max(2027, tYear);
+    const yrs = [];
+    for (let y = 2018; y <= maxStagYear; y++) yrs.push(y);
+    const numStagCols = yrs.length + 3;
+    const stagRows = [];
+    stagRows.push(['Mese (Competenza Pro-Rata)'].concat(yrs.map(String)).concat(['Totale Riga', '']));
+    for (let m = 0; m < 12; m++) {
+      let rSum = 0;
+      const row = [MESI_IT[m]];
+      for (let yi = 0; yi < yrs.length; yi++) {
+        const v = round2_((csv.compByYearMonth[String(yrs[yi])] || [])[m] || 0);
+        row.push(v); rSum += v;
+      }
+      row.push(round2_(rSum), '');
+      stagRows.push(row);
+    }
+    const compTotRow = ['Totale Anno (Competenza)'];
+    let compGrand = 0;
+    for (let yi = 0; yi < yrs.length; yi++) {
+      const arr = csv.compByYearMonth[String(yrs[yi])] || [];
+      let v = 0;
+      for (let m = 0; m < arr.length; m++) v += arr[m];
+      v = round2_(v);
+      compTotRow.push(v); compGrand += v;
+    }
+    compTotRow.push(round2_(compGrand), '');
+    stagRows.push(compTotRow);
+
+    const reconRow = ['Residuo Competenza 2028+', csv.compBeyond2027, 'Totale Riconciliato', csv.totalComp, 'Diff vs DAL', round2_(csv.totalDal - csv.totalComp)];
+    while (reconRow.length < numStagCols) reconRow.push('');
+    stagRows.push(reconRow);
+
+    stagRows.push(['Mese (DAL / Cassa Abb.)'].concat(yrs.map(String)).concat(['Totale Riga', 'Quota Media % (2022-2025)']));
+    for (let m = 0; m < 12; m++) {
+      let rSum = 0;
+      const row = [MESI_IT[m]];
+      for (let yi = 0; yi < yrs.length; yi++) {
+        const v = round2_((csv.dalByYearMonth[String(yrs[yi])] || [])[m] || 0);
+        row.push(v); rSum += v;
+      }
+      row.push(round2_(rSum), model.seasonalityWeights[m]);
+      stagRows.push(row);
+    }
+    const dalTotRow = ['Totale Anno (DAL)'];
+    let dalGrand = 0;
+    for (let yi = 0; yi < yrs.length; yi++) {
+      const arr = csv.dalByYearMonth[String(yrs[yi])] || [];
+      let v = 0;
+      for (let m = 0; m < arr.length; m++) v += arr[m];
+      v = round2_(v);
+      dalTotRow.push(v); dalGrand += v;
+    }
+    dalTotRow.push(round2_(dalGrand), 1);
+    stagRows.push(dalTotRow);
+
+    const prevCols = shStag.getLastColumn();
+    writeMatrixSmart_(shStag, stagRows, numStagCols, function(sh) {
+      sh.getRange(2, 2, 13, yrs.length + 1).setNumberFormat('#,##0.00');
+      sh.getRange(17, 2, 13, yrs.length + 1).setNumberFormat('#,##0.00');
+      sh.getRange(17, numStagCols, 13, 1).setNumberFormat('0.00%');
+    }, forceFormats || prevCols !== numStagCols, true);
+    if (prevCols > numStagCols) {
+      shStag.getRange(1, numStagCols + 1, Math.max(shStag.getLastRow(), stagRows.length), prevCols - numStagCols).clearContent();
+    }
+  }
+
+  // 5. Ricavi Storici CSV (dipende SOLO da Import CSV / targetYear)
+  if (targets.ricaviStorici) {
+    const shRic = getSheetFlex_('RICAVI_STORICI', true);
+    const maxRicYear = Math.max(2027, tYear);
+    const yrs = [];
+    for (let y = 2018; y <= maxRicYear; y++) yrs.push(y);
+    const catYrs = [baseYear - 4, baseYear - 3, baseYear - 2, baseYear - 1, baseYear];
+
+    const ricRows = [];
+    ricRows.push(['Abbonamento (Top ' + baseYear + ')', 'N_Contratti', 'Ricavi_EUR', 'Media_EUR', 'Quota % su Totale ' + baseYear, '', '', '']);
+    const totBase = (csv.byYearStats[baseYear] || {}).dal || 0;
+    (csv.topAbbYear[String(baseYear)] || []).slice(0, 12).forEach(function(a) {
+      ricRows.push([a.nome, a.count, a.sum, a.avg, totBase ? round4_(a.sum / totBase) : 0, '', '', '']);
+    });
+    ricRows.push(['Anno', 'N_Abb', 'Righe_Zero', 'Clienti_Unici', 'Ricavi_DAL', 'Ricavi_Competenza', 'Ticket_Medio', 'Ticket_Medio_Positivo']);
+    yrs.forEach(function(y) {
+      const st = csv.byYearStats[y] || { nAbb: 0, zeroRows: 0, clientiUnici: 0, dal: 0, comp: 0, ticketMedio: 0, ticketMedioPos: 0 };
+      ricRows.push([y, st.nAbb, st.zeroRows, st.clientiUnici, st.dal, st.comp, st.ticketMedio, st.ticketMedioPos]);
+    });
+    ricRows.push(['Categoria', String(catYrs[0]), String(catYrs[1]), String(catYrs[2]), String(catYrs[3]), String(catYrs[4]), 'Quota % ' + baseYear, 'Var % ' + prevYear + '-' + baseYear]);
+    CATEGORIE_ABB_ORDER.forEach(function(cat) {
+      const m = csv.byCategoryYear[cat] || {};
+      const vPrev = round2_(m[prevYear] || 0);
+      const vBase = round2_(m[baseYear] || 0);
+      ricRows.push([
+        cat,
+        round2_(m[catYrs[0]] || 0),
+        round2_(m[catYrs[1]] || 0),
+        round2_(m[catYrs[2]] || 0),
+        vPrev,
+        vBase,
+        totBase ? round4_(vBase / totBase) : 0,
+        vPrev ? round4_(vBase / vPrev - 1) : 0
+      ]);
+    });
+    ricRows.push(['Scadenza Contratti Attivi', 'N_Contratti', 'Valore_EUR', 'Quota % Valore', '', '', '', '']);
+    const actTot = csv.audit.activeValue || 0;
+    [
+      ['<=30 gg', csv.audit.expiryBuckets.le30],
+      ['31-60 gg', csv.audit.expiryBuckets.b31_60],
+      ['61-90 gg', csv.audit.expiryBuckets.b61_90],
+      ['>90 gg', csv.audit.expiryBuckets.gt90]
+    ].forEach(function(b) {
+      ricRows.push([b[0], b[1].count, b[1].val, actTot ? round4_(b[1].val / actTot) : 0, '', '', '', '']);
+    });
+
+    writeMatrixSmart_(shRic, ricRows, 8, function(sh) {
+      const topCount = Math.min(12, (csv.topAbbYear[String(baseYear)] || []).length);
+      if (topCount > 0) {
+        sh.getRange(2, 3, topCount, 2).setNumberFormat('#,##0.00');
+        sh.getRange(2, 5, topCount, 1).setNumberFormat('0.00%');
+      }
+      const yrStart = 2 + topCount + 1;
+      sh.getRange(yrStart, 5, yrs.length, 4).setNumberFormat('#,##0.00');
+      const catStart = yrStart + yrs.length + 1;
+      sh.getRange(catStart, 2, CATEGORIE_ABB_ORDER.length, 5).setNumberFormat('#,##0.00');
+      sh.getRange(catStart, 7, CATEGORIE_ABB_ORDER.length, 2).setNumberFormat('0.00%');
+      const expStart = catStart + CATEGORIE_ABB_ORDER.length + 1;
+      sh.getRange(expStart, 3, 4, 1).setNumberFormat('#,##0.00');
+      sh.getRange(expStart, 4, 4, 1).setNumberFormat('0.00%');
+    }, forceFormats, true);
+  }
+}
+
+/**
+ * Ricalcolo completo e sincrono di tutti i fogli (menu Sheets o pulsante "Sincronizza Fogli").
+ * Ritorna anche `data` così il frontend aggiornato può evitare un secondo roundtrip.
+ */
+function syncAllSummarySheets(targetYear, forceCsvRefresh) {
+  const startMs = Date.now();
+  const tYear = parseInt(targetYear, 10) || DASH_CONFIG.DEFAULT_TARGET_YEAR;
+  const doForceCsv = (forceCsvRefresh === undefined) ? true : !!forceCsvRefresh;
+
   const params = readConfigParams_();
-  const csv = analyzeImportCsv_();
+  const csvRes = getCsvSummaryCached_(doForceCsv);
+  const csv = csvRes.summary;
   const recurring = readRecurringCosts_();
   const movements = readCashMovements_();
   const projects = readProjects_(movements);
-  const targetYear = DASH_CONFIG.DEFAULT_TARGET_YEAR;
-  const model = buildFinancialModel_(csv, params, recurring, movements, projects, targetYear);
+  const model = buildFinancialModel_(csv, params, recurring, movements, projects, tYear);
 
-  // 1. Rollup Costi Ricorrenti & Progetti
   const shRec = getSheetFlex_('RICORRENTI', false);
-  if (shRec) refreshRecurringTotalsRow_(shRec);
+  if (shRec && shRec.getLastRow() >= 2) writeRecurringTotalsRowOnly_(shRec, recurring, true);
 
   const shProj = getSheetFlex_('PROGETTI', false);
-  if (shProj) refreshProjectRollupsAndTotals_(shProj, movements);
+  if (shProj && shProj.getLastRow() >= 2) refreshProjectRollupsSelective_(shProj, projects, null, true);
 
-  // 2. Aggiorna Flusso Cassa CE
-  const shFlusso = getSheetFlex_('FLUSSO', true);
-  const flussoHeader = [[
-    'Periodo','Anno','Mese_Num','Mese_Nome','Ricavi_Abb_DAL','Ricavi_Abb_Competenza',
-    'Altre_Entrate_Manuali','Totale_Entrate_Cassa','Costi_Ricorrenti','Uscite_Manuali_Cassa',
-    'Uscite_Progetti_Budget','Totale_Uscite_Cassa','Margine_Cassa_Mensile','Margine_CE_Competenza',
-    'Tasse_Stimate','Cassa_Cumulata','Scostamento_vs_Soglia','Stato_Mese'
-  ]];
-  const flussoData = model.flowRows.map(function(r) {
-    return [
-      r.periodo, r.anno, r.meseNum, r.meseNome,
-      r.isBudget ? r.ricaviBudgetDal : r.ricaviDal,
-      r.ricaviComp, r.isBudget ? r.entrateProgettiBudget : r.altreEntrateManuali,
-      r.totaleEntratePreviste, r.costiRicorrenti, r.usciteManuali,
-      r.usciteProgettiBudget, r.totaleUscitePreviste,
-      r.margineCassa, r.margineCE, r.tasseStimate,
-      r.cassaCumulata, r.scostamentoSoglia, r.stato
-    ];
-  });
-  shFlusso.clearContents();
-  shFlusso.getRange(1, 1, 1, 18).setValues(flussoHeader);
-  if (flussoData.length) {
-    shFlusso.getRange(2, 1, flussoData.length, 18).setValues(flussoData);
-    shFlusso.getRange(2, 5, flussoData.length, 13).setNumberFormat('#,##0.00');
-  }
-
-  // 3. Aggiorna Budget 2027
-  const shBud = getSheetFlex_('BUDGET', true);
-  const budMatrix = [];
-  budMatrix.push(['BUDGET PREVISIONALE ' + targetYear + ' - CONTO ECONOMICO E CASSA MENSILE', '', '', '', '', '', '', '', '', '', '', '', '', '']);
-  budMatrix.push(['Run-Rate FY' + model.baseYear + ' (EUR)', model.runRateBaseYear, 'Crescita ' + targetYear + ' %', params.crescitaBudgetPct, 'Budget Ricavi ' + targetYear, model.budgetRicaviTotal, 'Cassa Iniziale ' + targetYear, model.cassaInizialeTarget, '', '', '', '', '', '']);
-  budMatrix.push(['Voce'].concat(MESI_BREVE_IT).concat(['Totale']));
-
-  function pushBudRow_(label, key, isPct, isEndBal) {
-    const arr = model.budgetRows.map(function(r) { return r[key]; });
-    const tot = isEndBal ? arr[11] : round2_(arr.reduce(function(a, b) { return a + b; }, 0));
-    budMatrix.push([label].concat(arr).concat([isPct ? 1 : tot]));
-  }
-  pushBudRow_('Quota Stagionalità % (2022–2025)', 'quotaPct', true, false);
-  pushBudRow_('Ricavi Abbonamenti Budget ' + targetYear + ' (DAL)', 'ricaviBudgetDal', false, false);
-  pushBudRow_('Ricavi Già Contrattualizzati ' + targetYear + ' (DAL)', 'giaContrattualizzatiDal', false, false);
-  pushBudRow_('Gap da Coprire con Nuove Vendite', 'gapNuoveVendite', false, false);
-  pushBudRow_('Ricavi Competenza Contrattualizzati (Pro-Rata)', 'compContrattualizzata', false, false);
-  pushBudRow_('Altre Entrate da Progetti Previste', 'altreEntrateProgetti', false, false);
-  pushBudRow_('Totale Entrate Previste ' + targetYear, 'totaleEntrate', false, false);
-  pushBudRow_('Costi Ricorrenti Previsti', 'costiRicorrenti', false, false);
-  pushBudRow_('Spese da Progetti Previste', 'speseProgetti', false, false);
-  pushBudRow_('Totale Uscite Previste ' + targetYear, 'totaleUscite', false, false);
-  pushBudRow_('Margine Operativo Mensile Previsto', 'margineOperativo', false, false);
-  pushBudRow_('Tasse Stimate (su Margine Positivo)', 'tasseStimate', false, false);
-  pushBudRow_('Flusso di Cassa Netto Previsto', 'flussoNetto', false, false);
-  pushBudRow_('Cassa Cumulata Prevista', 'cassaCumulata', false, true);
-
-  shBud.clearContents();
-  shBud.getRange(1, 1, budMatrix.length, 14).setValues(budMatrix);
-  shBud.getRange(4, 2, 1, 13).setNumberFormat('0.00%');
-  shBud.getRange(5, 2, budMatrix.length - 4, 13).setNumberFormat('#,##0.00');
-  shBud.getRange(2, 4).setNumberFormat('0.00%');
-
-  // 4. Aggiorna Dashboard KPI (preserva righe parametri in cima)
-  const shKpi = getSheetFlex_('KPI', true);
-  const y25 = csv.byYearStats[2025] || { dal: 0, comp: 0, nAbb: 0, clientiUnici: 0, ticketMedioPos: 0 };
-  const y26 = csv.byYearStats[2026] || { dal: 0, comp: 0, nAbb: 0, clientiUnici: 0, ticketMedioPos: 0 };
-  const c26End = (model.flowRows.filter(function(r) { return r.anno === 2026 && r.meseNum === 12; })[0] || {}).cassaCumulata || 0;
-  const c27End = (model.budgetRows[11] || {}).cassaCumulata || 0;
-  const projSaldoPrev = projects.reduce(function(a, p) { return a + p.saldoPrevisto; }, 0);
-  const projSaldoReale = projects.reduce(function(a, p) { return a + p.saldoReale; }, 0);
-
-  const kpiBlock = [
-    ['PARAMETRI CONFIGURABILI', 'Valore', 'Note', ''],
-    ['Cassa Iniziale (01/01/2025)', params.cassaIniziale, 'Saldo iniziale editabile (EUR)', ''],
-    ['Crescita Ricavi Budget 2027 %', params.crescitaBudgetPct, 'Driver crescita su Run-Rate 2026', ''],
-    ['Aliquota Fiscale Stimata %', params.aliquotaFiscalePct, 'Impatto fiscale su margine positivo', ''],
-    ['Soglia Alert Cassa Minima (EUR)', params.sogliaCassaMinima, 'Soglia minima di liquidità', ''],
-    ['Run-Rate Stagionalizzato FY2026', model.runRateBaseYear, 'Stima automatica FY2026 (Gen-Nov + Dic stagionalizzato)', ''],
-    ['ALERT AUDIT CSV (' + csv.audit.refDate + ')', 'Metrica', 'Dettaglio Riconciliazione', ''],
-    ['Righe Duplicate Esatte', csv.audit.duplicateCount, 'Somma € ' + round2_(csv.audit.duplicateSum), ''],
-    ['Righe con Valore €0,00', csv.audit.zeroCount, 'Inclusi omaggi, Drop In e Gift', ''],
-    ['Righe con Data DAL Futura', csv.audit.futureCount, 'Valore € ' + round2_(csv.audit.futureSum), ''],
-    ['Contratti Attivi', csv.audit.activeCount, csv.audit.activeUniqueClients + ' clienti unici | € ' + csv.audit.activeValue + ' (' + csv.audit.expiryBuckets.le30.count + ' scad. <=30gg)', ''],
-    ['Residuo Competenza 2028+', csv.compBeyond2027, 'Quota pro-rata oltre 2027', ''],
-    ['Celle VALORE corrotte (Durata)', csv.corruptedDurationCount, csv.corruptedDurationCount ? 'Usare Importa CSV nella Web App!' : 'OK - tutte numeriche', ''],
-    ['QUADRO KPI RIEPILOGATIVO', 'Valore', 'Confronto / Target', 'Fonte / Stato'],
-    ['Ricavi Storici Totali CSV (DAL)', csv.totalDal, csv.totalComp, 'Quadratura diff: € ' + round2_(csv.totalDal - csv.totalComp)],
-    ['Ricavi 2025 (DAL)', y25.dal, y25.nAbb, y25.clientiUnici + ' clienti unici'],
-    ['Ricavi 2026 Consuntivo (DAL)', y26.dal, y25.dal ? round4_(y26.dal / y25.dal - 1) : 0, y26.nAbb + ' abb. | ' + y26.clientiUnici + ' clienti'],
-    ['Ricavi 2026 Competenza Pro-Rata', y26.comp, y25.comp ? round4_(y26.comp / y25.comp - 1) : 0, 'Pro-rata DAL–AL'],
-    ['Stima FY2026 Stagionalizzata', model.runRateBaseYear, y25.dal ? round4_(model.runRateBaseYear / y25.dal - 1) : 0, 'Gen–Nov + Dic stagionalizzato'],
-    ['Budget Ricavi ' + targetYear + ' (DAL)', model.budgetRicaviTotal, params.crescitaBudgetPct, 'Target su Run-Rate ' + model.baseYear],
-    ['Ricavi Contrattualizzati ' + targetYear + ' (Comp.)', (csv.byYearStats[targetYear] || {}).comp || 0, model.budgetRicaviTotal ? round4_(((csv.byYearStats[targetYear] || {}).comp || 0) / model.budgetRicaviTotal) : 0, 'Copertura da contratti attivi'],
-    ['Ticket Medio 2026 (Positivo)', y26.ticketMedioPos, y25.ticketMedioPos, 'vs 2025'],
-    ['Valore Contratti Attivi', csv.audit.activeValue, csv.audit.activeCount, 'Contratti attivi non terminati'],
-    ['Costi Ricorrenti Annui Stimati', model.recAnnualTotal, round2_(model.recAnnualTotal / 12), 'Equivalente mensile in col. C'],
-    ['Saldo Progetti (Previsto vs Reale)', round2_(projSaldoPrev), round2_(projSaldoReale), projects.length + ' progetti registrati'],
-    ['Cassa Cumulata Fine 2026', c26End, params.sogliaCassaMinima, c26End >= params.sogliaCassaMinima ? 'Sopra Soglia' : 'Sotto Soglia'],
-    ['Cassa Cumulata Prevista Fine ' + targetYear, c27End, round2_(c27End - c26End), c27End >= params.sogliaCassaMinima ? 'Sopra Soglia' : 'Sotto Soglia']
-  ];
-  shKpi.clearContents();
-  shKpi.getRange(1, 1, kpiBlock.length, 4).setValues(kpiBlock);
-  shKpi.getRange(2, 2).setNumberFormat('#,##0.00');
-  shKpi.getRange(3, 2, 2, 1).setNumberFormat('0.00%');
-  shKpi.getRange(5, 2, 2, 1).setNumberFormat('#,##0.00');
-  shKpi.getRange(15, 2, 13, 1).setNumberFormat('#,##0.00');
-  shKpi.getRange(17, 3, 5, 1).setNumberFormat('0.00%');
-
-  // 5. Aggiorna Matrice Stagionalità (Comp + DAL)
-  const shStag = getSheetFlex_('STAGIONALITA', true);
-  const yrs = [];
-  for (let y = 2018; y <= 2027; y++) yrs.push(y);
-  const stagRows = [];
-  stagRows.push(['Mese (Competenza Pro-Rata)'].concat(yrs.map(String)).concat(['Totale Riga', '']));
-  for (let m = 0; m < 12; m++) {
-    let rSum = 0;
-    const row = [MESI_IT[m]];
-    yrs.forEach(function(y) {
-      const v = round2_((csv.compByYearMonth[String(y)] || [])[m] || 0);
-      row.push(v); rSum += v;
-    });
-    row.push(round2_(rSum), '');
-    stagRows.push(row);
-  }
-  const compTotRow = ['Totale Anno (Competenza)'];
-  let compGrand = 0;
-  yrs.forEach(function(y) {
-    const v = round2_((csv.compByYearMonth[String(y)] || []).reduce(function(a, b) { return a + b; }, 0));
-    compTotRow.push(v); compGrand += v;
-  });
-  compTotRow.push(round2_(compGrand), '');
-  stagRows.push(compTotRow);
-  stagRows.push(['Residuo Competenza 2028+', csv.compBeyond2027, 'Totale Riconciliato', csv.totalComp, 'Diff vs DAL', round2_(csv.totalDal - csv.totalComp)].concat(new Array(7).fill('')));
-
-  stagRows.push(['Mese (DAL / Cassa Abb.)'].concat(yrs.map(String)).concat(['Totale Riga', 'Quota Media % (2022-2025)']));
-  for (let m = 0; m < 12; m++) {
-    let rSum = 0;
-    const row = [MESI_IT[m]];
-    yrs.forEach(function(y) {
-      const v = round2_((csv.dalByYearMonth[String(y)] || [])[m] || 0);
-      row.push(v); rSum += v;
-    });
-    row.push(round2_(rSum), model.seasonalityWeights[m]);
-    stagRows.push(row);
-  }
-  const dalTotRow = ['Totale Anno (DAL)'];
-  let dalGrand = 0;
-  yrs.forEach(function(y) {
-    const v = round2_((csv.dalByYearMonth[String(y)] || []).reduce(function(a, b) { return a + b; }, 0));
-    dalTotRow.push(v); dalGrand += v;
-  });
-  dalTotRow.push(round2_(dalGrand), 1);
-  stagRows.push(dalTotRow);
-
-  shStag.clearContents();
-  shStag.getRange(1, 1, stagRows.length, 13).setValues(stagRows);
-  shStag.getRange(17, 13, 13, 1).setNumberFormat('0.00%');
-
-  // 6. Aggiorna Ricavi Storici CSV
-  const shRic = getSheetFlex_('RICAVI_STORICI', true);
-  const ricRows = [];
-  ricRows.push(['Abbonamento (Top 2026)', 'N_Contratti', 'Ricavi_EUR', 'Media_EUR', 'Quota % su Totale 2026', '', '', '']);
-  const tot26 = (csv.byYearStats[2026] || {}).dal || 0;
-  (csv.topAbbYear['2026'] || []).slice(0, 12).forEach(function(a) {
-    ricRows.push([a.nome, a.count, a.sum, a.avg, tot26 ? round4_(a.sum / tot26) : 0, '', '', '']);
-  });
-  ricRows.push(['Anno', 'N_Abb', 'Righe_Zero', 'Clienti_Unici', 'Ricavi_DAL', 'Ricavi_Competenza', 'Ticket_Medio', 'Ticket_Medio_Positivo']);
-  yrs.forEach(function(y) {
-    const st = csv.byYearStats[y] || { nAbb: 0, zeroRows: 0, clientiUnici: 0, dal: 0, comp: 0, ticketMedio: 0, ticketMedioPos: 0 };
-    ricRows.push([y, st.nAbb, st.zeroRows, st.clientiUnici, st.dal, st.comp, st.ticketMedio, st.ticketMedioPos]);
-  });
-  ricRows.push(['Categoria', '2022', '2023', '2024', '2025', '2026', 'Quota % 2026', 'Var % 2025-2026']);
-  CATEGORIE_ABB_ORDER.forEach(function(cat) {
-    const m = csv.byCategoryYear[cat] || {};
-    const v25 = round2_(m[2025] || 0);
-    const v26 = round2_(m[2026] || 0);
-    ricRows.push([cat, round2_(m[2022] || 0), round2_(m[2023] || 0), round2_(m[2024] || 0), v25, v26, tot26 ? round4_(v26 / tot26) : 0, v25 ? round4_(v26 / v25 - 1) : 0]);
-  });
-  ricRows.push(['Scadenza Contratti Attivi', 'N_Contratti', 'Valore_EUR', 'Quota % Valore', '', '', '', '']);
-  const actTot = csv.audit.activeValue || 0;
-  [['<=30 gg', csv.audit.expiryBuckets.le30], ['31-60 gg', csv.audit.expiryBuckets.b31_60], ['61-90 gg', csv.audit.expiryBuckets.b61_90], ['>90 gg', csv.audit.expiryBuckets.gt90]].forEach(function(b) {
-    ricRows.push([b[0], b[1].count, b[1].val, actTot ? round4_(b[1].val / actTot) : 0, '', '', '', '']);
-  });
-  shRic.clearContents();
-  shRic.getRange(1, 1, ricRows.length, 8).setValues(ricRows);
+  writeSummarySheets_(csv, params, projects, model, tYear, {
+    flusso: true,
+    budget: true,
+    kpi: true,
+    stagionalita: true,
+    ricaviStorici: true
+  }, true);
 
   clearDashboardCache();
-  return { ok: true, updatedAt: Utilities.formatDate(new Date(), DASH_CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss') };
+  const updatedAt = Utilities.formatDate(new Date(), DASH_CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+  return {
+    ok: true,
+    updatedAt: updatedAt,
+    data: buildPayload_(tYear, csv, params, recurring, movements, projects, model, startMs, csvRes.cacheHit, false)
+  };
 }
