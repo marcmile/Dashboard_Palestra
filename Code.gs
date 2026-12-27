@@ -1,28 +1,19 @@
 /**
  * ============================================================================
- * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT (v4)
+ * DASHBOARD ECONOMICO-FINANZIARIA PALESTRA — BACKEND GOOGLE APPS SCRIPT (v3)
  * ============================================================================
- * Include:
- * - Classificazione commerciale a 4 categorie:
- *   1) Monocorso
- *   2) Omnia
- *   3) Pacchetti Ingressi (10 / 20 ingressi)
- *   4) Altro
- * - Payload `csv.comm` per la sezione Commerciale (bande mensili per categoria
- *   e serie storica degli abbonamenti più venduti).
- * - Compatibilità completa con fogli Google esistenti (+ opzione `omitCsv`).
+ * Versione ottimizzata e verificata matematicamente (~600 righe, -50%).
+ * Compatibile al 100% con l'Index.html esistente (+ opzione `omitCsv`).
  * Nota: in Apps Script -> Impostazioni progetto verificare fuso "Europe/Rome".
  */
 
 const DASH_CONFIG = {
   TIMEZONE: 'Europe/Rome',
-  CSV_CACHE_BASE: 'gym_csv_v4',
+  CSV_CACHE_BASE: 'gym_csv_v2',
   CSV_CACHE_TTL_SEC: 21600,
   CACHE_CHUNK_CHARS: 40000,
   MAX_FUTURE_AUDIT_ITEMS: 20,
   MAX_BEYOND_2027_ITEMS: 50,
-  MAX_COMM_ABB_HIST: 200,
-  MAX_COMM_YEAR: 2030,
   DEFAULT_TAX_RATE: 0.24,
   DEFAULT_GROWTH_RATE: 0.10,
   DEFAULT_MIN_CASH_ALERT: 5000,
@@ -47,28 +38,7 @@ const SHEET_ALIASES = {
 
 const MESI_IT = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 const MESI_BREVE_IT = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
-
-// Ordine ufficiale delle 4 categorie commerciali
-const CATEGORIE_ABB_ORDER = ['Monocorso', 'Omnia', 'Pacchetti Ingressi', 'Altro'];
-
-/**
- * Regole di classificazione abbonamenti (facilmente personalizzabili).
- * Ordine di valutazione in classifyAbbonamento_:
- * 1. ALTRO_PRIORITY_REGEX  -> esclude PT/Personal, drop-in, prove, gift, ecc.
- * 2. PACK_10_20_REGEX      -> pacchetti / carnet / ingressi da 10 o 20
- * 3. OMNIA_REGEX           -> tutte le tipologie Omnia (2x, 3x, 4x, Open, ecc.)
- * 4. ALTRO_OTHER_PACK_REGEX -> altri pacchetti ingressi non 10/20 o ingressi singoli
- * 5. MONOCORSO_REGEX       -> tutti gli abbonamenti monocorso
- * 6. Fallback              -> 'Altro'
- */
-const CLASSIFICATION_RULES = {
-  ALTRO_PRIORITY_REGEX: /(?:^|[^a-z0-9])(?:pt|personal(?:\s*train\w*)?|drop[\s-]?in|voucher|gift|buon[oi]|prov[ae]|trial|omaggi\w*|staff|workshop|seminar\w*|clinic|open\s*day)(?![a-z0-9])/i,
-  PACK_10_20_REGEX: /(?:(?:^|[^a-z0-9])(?:x\s*)?(?:10|20)\s*(?:x|[-–_:\/])?\s*(?:ingress[io]|entrat[ea]|ingr?\.?)(?![a-z0-9])|(?:^|[^a-z0-9])(?:ingress[io]|entrat[ea]|ingr?\.?)\s*(?:da\s*|x\s*|[-–_:\/]\s*)?(?:10|20)(?![0-9])|(?:^|[^a-z0-9])(?:pacchett[oi]|carnet|pack)\s*(?:da\s*|x\s*|[-–_:\/]\s*)?(?:10|20)(?![0-9])(?!\s*(?:min|sec|gg|giorn|settiman|mes|%|€)))/i,
-  OMNIA_REGEX: /(?:^|[^a-z0-9])omnia/i,
-  ALTRO_OTHER_PACK_REGEX: /(?:^|[^a-z0-9])(?:ingress[io]|entrat[ea]|ingr\.?|lezione\s*singola|singol[oa]\s*ingress\w*)(?![a-z0-9])/i,
-  MONOCORSO_REGEX: /(?:cross\s*fit|functional(?:\s*fitness|\s*training)?|aerobic(?:\s*capacity)?|mobility|\bcore\b|calisthenics|\bcali\b|gymnastics|ginnastica|weight\s*lifting|power\s*lifting|olympic|olimpic|\boly\b|pesistica|hyrox|endurance|\bengine\b|stamina|conditioning|metcon|\bhiit\b|kettlebell|barbell|strongman|strength|hypertrophy|ipertrofia|stretching|postural[ea]|flexibility|\byoga\b|pilates|\bwod\b|sweat|run\s*club|running|cardio|mono\s*corso|1\s*corso|singol[oa]\s*corso)/i
-};
-
+const CATEGORIE_ABB_ORDER = ['Trimestrale','Ingressi / Drop-in','Mensile','Annuale','Semestrale','Personal Trainer','Altro / Programmi'];
 const DAYS_IN_MONTH = [0,31,28,31,30,31,30,31,31,30,31,30,31];
 const STD_CSV_HEADERS = [
   'NOME','COGNOME','SESSO','EMAIL','TELEFONO','PREFISSO','CELLULARE','RAGIONE SOCIALE',
@@ -94,7 +64,6 @@ function doGet() {
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('📊 Dashboard Palestra')
     .addItem('Ricalcola tutti i fogli riepilogo', 'syncAllSummarySheets')
-    .addItem('Verifica classificazione 4 categorie (log)', 'verificaCategorieAltro')
     .addItem('Svuota cache dashboard (incluso CSV)', 'clearAllCaches')
     .addSeparator()
     .addItem('Apri link Web App (istruzioni)', 'showWebAppHelp_')
@@ -117,36 +86,6 @@ function showWebAppHelp_() {
     ? 'URL Web App attiva:\n' + url
     : 'Web App non distribuita. Vai su Estensioni → Apps Script → Distribuisci → Nuova distribuzione → App web.';
   SpreadsheetApp.getUi().alert('Dashboard Palestra', msg, SpreadsheetApp.getUi().ButtonSet.OK);
-}
-
-/**
- * Helper diagnostico: mostra quante righe/nomi ricadono nelle 4 categorie
- * ed elenca i principali abbonamenti finiti in "Altro" per affinare le regole.
- */
-function verificaCategorieAltro() {
-  const res = getCsvSummaryCached_(true).summary;
-  const counts = { 'Monocorso': 0, 'Omnia': 0, 'Pacchetti Ingressi': 0, 'Altro': 0 };
-  const altri = [];
-  (res.comm.abbHist || []).forEach(function(a) {
-    counts[a.cat] = (counts[a.cat] || 0) + a.totCnt;
-    if (a.cat === 'Altro') altri.push(a.nome + ' (' + a.totCnt + ')');
-  });
-  const lines = [
-    'Distribuzione sui principali ' + res.comm.abbHist.length + ' nomi (su ' + res.comm.abbTotalUnique + ' unici):',
-    '• Monocorso: ' + counts['Monocorso'],
-    '• Omnia: ' + counts['Omnia'],
-    '• Pacchetti Ingressi: ' + counts['Pacchetti Ingressi'],
-    '• Altro: ' + counts['Altro'],
-    '',
-    'Top nomi in "Altro" (primi 25):',
-    altri.slice(0, 25).join('\n') || '(nessuno)'
-  ];
-  const text = lines.join('\n');
-  Logger.log(text);
-  try {
-    SpreadsheetApp.getUi().alert('Verifica 4 Categorie Commerciali', text, SpreadsheetApp.getUi().ButtonSet.OK);
-  } catch (e) {}
-  return { counts: counts, topAltro: altri.slice(0, 50) };
 }
 
 /* ============================================================================
@@ -214,7 +153,7 @@ function putChunkedCache_(cache, baseKey, obj, ttlSec) {
   const size = DASH_CONFIG.CACHE_CHUNK_CHARS;
   const n = Math.ceil(str.length / size);
   if (n > 80) return false;
-  const entries = {};
+  const entries = { };
   for (let i = 0; i < n; i++) entries[baseKey + '_' + i] = str.slice(i * size, (i + 1) * size);
   entries[baseKey + '_meta'] = String(n);
   cache.putAll(entries, ttlSec);
@@ -361,19 +300,15 @@ function isTruthyFlag_(raw) {
   return s === 'si' || s === 'yes' || s === 'true' || s === '1' || s === 'attivo' || s === 'x';
 }
 
-/**
- * Classifica l'abbonamento in una delle 4 categorie commerciali:
- * 'Monocorso' | 'Omnia' | 'Pacchetti Ingressi' | 'Altro'
- */
 function classifyAbbonamento_(nome) {
-  const s = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-  if (!s) return 'Altro';
-  if (CLASSIFICATION_RULES.ALTRO_PRIORITY_REGEX.test(s)) return 'Altro';
-  if (CLASSIFICATION_RULES.PACK_10_20_REGEX.test(s)) return 'Pacchetti Ingressi';
-  if (CLASSIFICATION_RULES.OMNIA_REGEX.test(s)) return 'Omnia';
-  if (CLASSIFICATION_RULES.ALTRO_OTHER_PACK_REGEX.test(s)) return 'Altro';
-  if (CLASSIFICATION_RULES.MONOCORSO_REGEX.test(s)) return 'Monocorso';
-  return 'Altro';
+  const s = String(nome || '').toLowerCase();
+  if (/\bpt\b|personal\s+trainer/.test(s)) return 'Personal Trainer';
+  if (s.indexOf('annuale') !== -1) return 'Annuale';
+  if (s.indexOf('semestrale') !== -1) return 'Semestrale';
+  if (s.indexOf('trimestrale') !== -1) return 'Trimestrale';
+  if (s.indexOf('mensile') !== -1) return 'Mensile';
+  if (/ingressi|drop[\s-]?in/.test(s)) return 'Ingressi / Drop-in';
+  return 'Altro / Programmi';
 }
 
 function classifyMovementType_(raw) {
@@ -562,7 +497,7 @@ function sumProjectsTotals_(projects) {
 }
 
 /* ============================================================================
- * 4. MOTORE DI ANALISI IMPORT CSV + ANALITICA COMMERCIALE + CACHE CHUNKATA
+ * 4. MOTORE DI ANALISI IMPORT CSV + CACHE CHUNKATA
  * ============================================================================ */
 
 function emptyCsvSummary_() {
@@ -570,7 +505,6 @@ function emptyCsvSummary_() {
     totalRows: 0, corruptedDurationCount: 0, corruptedSample: [], totalDal: 0, totalComp: 0,
     minYear: 2018, maxYear: 2027, years: [], dalByYearMonth: {}, compByYearMonth: {}, compBeyond2027: 0,
     byYearStats: {}, byCategoryYear: {}, topAbbYear: {},
-    categories: CATEGORIE_ABB_ORDER.slice(),
     audit: {
       duplicateCount: 0, duplicateSum: 0, duplicateByYear: {}, zeroCount: 0, zeroTopAbb: [],
       futureCount: 0, futureSum: 0, futureItems: [], beyond2027Count: 0, beyond2027Sum: 0, beyond2027Items: [],
@@ -580,15 +514,6 @@ function emptyCsvSummary_() {
         b61_90: { count: 0, val: 0 }, gt90: { count: 0, val: 0 }, noEndDate: { count: 0, val: 0 }
       },
       refDate: getTodayRomeParts_().iso
-    },
-    comm: {
-      categories: CATEGORIE_ABB_ORDER.slice(),
-      catDalYM: {},
-      catCompYM: {},
-      catCntYM: {},
-      catPosCntYM: {},
-      abbHist: [],
-      abbTotalUnique: 0
     },
     _sheetLastRow: 0
   };
@@ -600,16 +525,6 @@ function sumCompBeyondYear_(csv, maxYear) {
   return round2_(s);
 }
 
-function isCacheCompatible_(hit, lastRow, todayIso) {
-  if (!hit || hit._sheetLastRow !== lastRow || !hit.audit || hit.audit.refDate !== todayIso || !hit.comm) return false;
-  const c = hit.comm.categories;
-  if (!Array.isArray(c) || c.length !== CATEGORIE_ABB_ORDER.length) return false;
-  for (let i = 0; i < CATEGORIE_ABB_ORDER.length; i++) {
-    if (c[i] !== CATEGORIE_ABB_ORDER[i]) return false;
-  }
-  return true;
-}
-
 function getCsvSummaryCached_(forceRefresh) {
   const sh = getSheetFlex_('IMPORT_CSV', false);
   const lastRow = sh ? sh.getLastRow() : 0;
@@ -619,7 +534,7 @@ function getCsvSummaryCached_(forceRefresh) {
   if (!forceRefresh) {
     try {
       const hit = getChunkedCache_(cache, DASH_CONFIG.CSV_CACHE_BASE);
-      if (isCacheCompatible_(hit, lastRow, todayIso)) {
+      if (hit && hit._sheetLastRow === lastRow && hit.audit && hit.audit.refDate === todayIso) {
         return { summary: hit, cacheHit: true };
       }
     } catch (e) {}
@@ -627,33 +542,6 @@ function getCsvSummaryCached_(forceRefresh) {
   const summary = analyzeImportCsv_(sh, lastRow);
   try { putChunkedCache_(cache, DASH_CONFIG.CSV_CACHE_BASE, summary, DASH_CONFIG.CSV_CACHE_TTL_SEC); } catch (e) {}
   return { summary: summary, cacheHit: false };
-}
-
-function ensureCatArr_(obj, cat, yr) {
-  const c = obj[cat] || (obj[cat] = {});
-  return c[yr] || (c[yr] = zero12_());
-}
-
-function roundCatMap_(obj, maxYr) {
-  const out = {};
-  Object.keys(obj).forEach(function(cat) {
-    out[cat] = {};
-    Object.keys(obj[cat]).forEach(function(yk) {
-      if (Number(yk) <= maxYr) out[cat][yk] = obj[cat][yk].map(round2_);
-    });
-  });
-  return out;
-}
-
-function filterCatIntMap_(obj, maxYr) {
-  const out = {};
-  Object.keys(obj).forEach(function(cat) {
-    out[cat] = {};
-    Object.keys(obj[cat]).forEach(function(yk) {
-      if (Number(yk) <= maxYr) out[cat][yk] = obj[cat][yk];
-    });
-  });
-  return out;
 }
 
 function analyzeImportCsv_(optSheet, optLastRow) {
@@ -672,10 +560,8 @@ function analyzeImportCsv_(optSheet, optLastRow) {
     stato: findCol_(headers, ['stato'], 11), terminato: findCol_(headers, ['terminato'], 15),
     valore: findCol_(headers, ['valore'], 17)
   };
-  const maxCommYr = DASH_CONFIG.MAX_COMM_YEAR;
   const today = getTodayRomeParts_();
   const dalYM = {}, compYM = {}, yrStats = {}, clientSetsByYr = {}, catYr = {}, abbByYr = {};
-  const catDalYM = {}, catCompYM = {}, catCntYM = {}, catPosCntYM = {}, abbGlobal = {};
   const zeroAbbCount = {}, seenExact = {}, dupByYr = {}, activeClients = {}, activeCat = {}, catCache = {};
   const expiry = {
     expired: { count: 0, val: 0 }, le30: { count: 0, val: 0 }, b31_60: { count: 0, val: 0 },
@@ -740,26 +626,6 @@ function analyzeImportCsv_(optSheet, optLastRow) {
     ensureArr_(dalYM, yr)[m0] += val;
     totalDal += val;
 
-    // Accumulo commerciale mensile per categoria (data inizio DAL)
-    if (yr <= maxCommYr) {
-      ensureCatArr_(catDalYM, cat, yr)[m0] += val;
-      ensureCatArr_(catCntYM, cat, yr)[m0]++;
-      if (val > 0) ensureCatArr_(catPosCntYM, cat, yr)[m0]++;
-    }
-
-    // Accumulo serie storica per singolo nome abbonamento
-    if (abb) {
-      const ag = abbGlobal[abb] || (abbGlobal[abb] = { nome: abb, cat: cat, totCnt: 0, totPosCnt: 0, totSum: 0, byYr: {} });
-      ag.totCnt++;
-      ag.totSum += val;
-      if (val > 0) ag.totPosCnt++;
-      if (yr <= maxCommYr) {
-        const ya = ag.byYr[yr] || (ag.byYr[yr] = [0, 0, 0]); // [nTot, valore, nPositivi]
-        ya[0]++; ya[1] += val;
-        if (val > 0) ya[2]++;
-      }
-    }
-
     const ys = yrStats[yr] || (yrStats[yr] = { anno: yr, nAbb: 0, zeroRows: 0, dal: 0, comp: 0, posCount: 0, posSum: 0 });
     ys.nAbb++; ys.dal += val;
     if (val === 0) ys.zeroRows++; else { ys.posCount++; ys.posSum += val; }
@@ -773,7 +639,6 @@ function analyzeImportCsv_(optSheet, optLastRow) {
     if (val !== 0) {
       if (!d1 || d1.dayNum < d0.dayNum) {
         ensureArr_(compYM, yr)[m0] += val;
-        if (yr <= maxCommYr) ensureCatArr_(catCompYM, cat, yr)[m0] += val;
         totalComp += val;
         if (yr > 2027) compBeyond2027 += val;
       } else {
@@ -784,7 +649,6 @@ function analyzeImportCsv_(optSheet, optLastRow) {
           const eD = (cy === d1.y && cm === d1.m) ? d1.d : daysInMonth_(cy, cm);
           const portion = daily * (eD - sD + 1);
           ensureArr_(compYM, cy)[cm - 1] += portion;
-          if (cy <= maxCommYr) ensureCatArr_(catCompYM, cat, cy)[cm - 1] += portion;
           totalComp += portion;
           if (cy > 2027) compBeyond2027 += portion;
           if (cy > maxY) maxY = cy;
@@ -796,7 +660,7 @@ function analyzeImportCsv_(optSheet, optLastRow) {
 
   const years = [];
   if (minY <= maxY) {
-    for (let y = minY; y <= Math.min(maxY, maxCommYr); y++) {
+    for (let y = minY; y <= Math.min(maxY, 2030); y++) {
       years.push(y);
       const ys = yrStats[y] || (yrStats[y] = { anno: y, nAbb: 0, zeroRows: 0, dal: 0, comp: 0, posCount: 0, posSum: 0 });
       ys.comp = round2_(compYM[y] ? sumArr_(compYM[y]) : 0);
@@ -819,42 +683,12 @@ function analyzeImportCsv_(optSheet, optLastRow) {
   Object.keys(catYr).forEach(function(c) { Object.keys(catYr[c]).forEach(function(y) { catYr[c][y] = round2_(catYr[c][y]); }); });
   Object.keys(expiry).forEach(function(k) { expiry[k].val = round2_(expiry[k].val); });
 
-  // Serie storica abbonamenti: include tutti fino a MAX_COMM_ABB_HIST, altrimenti unione top fatturato + top volumi
-  const allAbbs = Object.keys(abbGlobal).map(function(k) { return abbGlobal[k]; });
-  let selectedAbbs;
-  if (allAbbs.length <= DASH_CONFIG.MAX_COMM_ABB_HIST) {
-    selectedAbbs = allAbbs;
-  } else {
-    const half = Math.floor(DASH_CONFIG.MAX_COMM_ABB_HIST / 2);
-    const pickedMap = {};
-    allAbbs.slice().sort(function(a, b) { return b.totSum - a.totSum; }).slice(0, half)
-      .concat(allAbbs.slice().sort(function(a, b) { return (b.totPosCnt - a.totPosCnt) || (b.totCnt - a.totCnt); }).slice(0, half))
-      .forEach(function(o) { pickedMap[o.nome] = o; });
-    selectedAbbs = Object.keys(pickedMap).map(function(k) { return pickedMap[k]; });
-  }
-  const abbHist = selectedAbbs.map(function(o) {
-    const byYr = {};
-    Object.keys(o.byYr).forEach(function(yk) {
-      const a = o.byYr[yk];
-      byYr[yk] = [a[0], round2_(a[1]), a[2]];
-    });
-    return {
-      nome: o.nome,
-      cat: o.cat,
-      totCnt: o.totCnt,
-      totPosCnt: o.totPosCnt,
-      totSum: round2_(o.totSum),
-      byYr: byYr
-    };
-  }).sort(function(a, b) { return b.totSum - a.totSum; });
-
   return {
     totalRows: allData.length - 1, corruptedDurationCount: corruptedCount, corruptedSample: corruptedSample,
     totalDal: round2_(totalDal), totalComp: round2_(totalComp),
     minYear: minY <= maxY ? minY : 2018, maxYear: maxY || 2027, years: years,
     dalByYearMonth: dalYM, compByYearMonth: compYM, compBeyond2027: round2_(compBeyond2027),
     byYearStats: yrStats, byCategoryYear: catYr, topAbbYear: topAbbYear,
-    categories: CATEGORIE_ABB_ORDER.slice(),
     audit: {
       duplicateCount: dupCount, duplicateSum: round2_(dupSum), duplicateByYear: dupByYr, zeroCount: zeroCount,
       zeroTopAbb: Object.keys(zeroAbbCount).map(function(k) { return { nome: k, count: zeroAbbCount[k] }; })
@@ -865,15 +699,6 @@ function analyzeImportCsv_(optSheet, optLastRow) {
       activeByCategory: Object.keys(activeCat).map(function(k) { return { cat: k, count: activeCat[k].count, val: round2_(activeCat[k].val) }; })
         .sort(function(a, b) { return b.val - a.val; }),
       expiryBuckets: expiry, refDate: today.iso
-    },
-    comm: {
-      categories: CATEGORIE_ABB_ORDER.slice(),
-      catDalYM: roundCatMap_(catDalYM, maxCommYr),
-      catCompYM: roundCatMap_(catCompYM, maxCommYr),
-      catCntYM: filterCatIntMap_(catCntYM, maxCommYr),
-      catPosCntYM: filterCatIntMap_(catPosCntYM, maxCommYr),
-      abbHist: abbHist,
-      abbTotalUnique: allAbbs.length
     },
     _sheetLastRow: lastRow
   };
@@ -928,7 +753,7 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
     if (m.tipo === 'Entrata') {
       b.ent += m.importo;
       if (isTargetProj) (projMovTarget[m.idProgetto] || (projMovTarget[m.idProgetto] = { ent: zero12_(), usc: zero12_() })).ent[m.mese - 1] += m.importo;
-      else b.entNonProj += m.importo;
+      else b.entNonProj += m.importo; // include eventuali progetti orfani/altri anni
     } else {
       b.usc += m.importo;
       if (m.ricorrenteRef) b.uscRic += m.importo;
@@ -937,6 +762,7 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
     }
   });
 
+  // Aggiunge eventuali overrun cumulati dei progetti di tYear nel mese in cui si manifestano
   Object.keys(projMovTarget).forEach(function(pid) {
     const pm = projMeta[pid], arr = projMovTarget[pid];
     let cumE = 0, cumU = 0, prevOverE = 0, prevOverU = 0;
@@ -952,6 +778,7 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
     }
   });
 
+  // Run-rate dinamico anno base
   const baseArr = csv.dalByYearMonth[String(baseYear)] || zero12_();
   const baseFullYear = sumArr_(baseArr);
   let runRateStag = round2_(baseFullYear);
@@ -1020,6 +847,7 @@ function buildFinancialModel_(csv, params, recurring, movements, projects, targe
     }
   }
 
+  // budgetRows derivato direttamente da flowRows (riconciliazione esatta garantita)
   const budgetRows = flowRows.filter(function(r) { return r.anno === tYear; }).map(function(r) {
     return {
       meseNum: r.meseNum, meseNome: r.meseNome, quotaPct: weightsRounded[r.meseNum - 1],
