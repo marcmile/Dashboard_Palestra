@@ -1320,7 +1320,7 @@
           <td><strong>${r.meseNome}</strong>${r.isBudget ? ' <span class="badge badge-blue">Bud</span>':''}</td>
           <td class="text-right num">${fmtEur(r.isBudget ? r.ricaviBudgetDal : r.ricaviDal)}</td>
           <td class="text-right num text-muted">${fmtEur(r.ricaviComp)}</td>
-          <td class="text-right num">${fmtEur(r.isBudget ? (r.entrateProgettiBudget + r.altreEntrateManuali) : r.altreEntrateManuali}</td>
+          <td class="text-right num">${fmtEur(r.isBudget ? (r.entrateProgettiBudget + r.altreEntrateManuali) : r.altreEntrateManuali)}</td>
           <td class="text-right num">${fmtEur(r.costiRicorrenti)}</td>
           <td class="text-right num">${fmtEur(r.usciteManuali + r.usciteProgettiBudget)}</td>
           <td class="text-right num ${r.margineCassa>=0?'text-green':'text-red'}"><strong>${fmtEur(r.margineCassa)}</strong></td>
@@ -1557,7 +1557,7 @@
         const totEnt = ricBud + r.altreEntrateProgetti + r.altreEntrateManualiNonProj;
         const totUsc = r.costiRicorrenti + r.speseProgetti + r.usciteManualiNonProj;
         const marg = totEnt - totUsc;
-        const tax = ytdMarg / ytdTax;
+        const tax = marg > 0 ? marg * tPct : 0;
         const net = marg - tax;
         cum += net;
         return { ...r, ricBud, gap, totEnt, totUsc, marg, tax, net, cum };
