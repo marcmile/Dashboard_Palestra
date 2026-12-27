@@ -9,7 +9,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
-    :root{--bg:#f1f5f9;--surf:#fff;--surf2:#f8fafc;--bd:#e2e8f0;--txt:#0f172a;--mut:#64748b;--pri:#1d4ed8;--pri-h:#1e40af;--pri-s:#eff6ff;--ok:#059669;--ok-s:#ecfdf5;--err:#dc2626;--err-s:#fef2f2;--warn:#d97706;--warn-s:#fffbeb;--rad:14px;--sh:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04)}
+    :root{
+      --bg:#f1f5f9;--surf:#fff;--surf2:#f8fafc;--bd:#e2e8f0;--txt:#0f172a;--mut:#64748b;
+      --pri:#1d4ed8;--pri-h:#1e40af;--pri-s:#eff6ff;
+      --ok:#059669;--ok-s:#ecfdf5;--err:#dc2626;--err-s:#fef2f2;
+      --warn:#d97706;--warn-s:#fffbeb;--rad:14px;
+      --sh:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+      --c-mono:#2563eb;--c-omnia:#059669;--c-pack:#d97706;--c-altro:#64748b;
+    }
     *{box-sizing:border-box;margin:0;padding:0}
     body{font:14px/1.45 'Inter',system-ui,sans-serif;background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased}
     .num{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -36,34 +43,56 @@
     @keyframes fi{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
     .card,.kpi,.proj-card{background:var(--surf);border:1px solid var(--bd);border-radius:var(--rad);padding:18px;box-shadow:var(--sh)}
     .card-hdr{margin-bottom:14px}.card-t{font-size:14.5px;font-weight:700}.card-s{font-size:12px;color:var(--mut)}
-    .grid{display:grid;gap:16px}.g-kpi{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:16px}
+    .grid{display:grid;gap:16px}.g-kpi{grid-template-columns:repeat(auto-fit,minmax(205px,1fr));margin-bottom:16px}
     .g-2{grid-template-columns:repeat(2,minmax(0,1fr))}.g-21{grid-template-columns:2fr 1fr}
     .kpi{padding:15px 17px;display:flex;flex-direction:column;gap:5px}
     .kpi-l{font-size:11.5px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
-    .kpi-v{font-size:22px;font-weight:800;letter-spacing:-.02em}.kpi-meta{font-size:11.5px;color:var(--mut);gap:6px;flex-wrap:wrap}
+    .kpi-v{font-size:21px;font-weight:800;letter-spacing:-.02em;line-height:1.15;word-break:break-word}.kpi-meta{font-size:11.5px;color:var(--mut);gap:6px;flex-wrap:wrap}
     .badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
     .b-ok{background:var(--ok-s);color:var(--ok)}.b-err{background:var(--err-s);color:var(--err)}
     .b-warn{background:var(--warn-s);color:var(--warn)}.b-pri{background:var(--pri-s);color:var(--pri)}.b-gy{background:#f1f5f9;color:#475569}
+    .b-mono{background:#eff6ff;color:#1d4ed8}
+    .b-omnia{background:#ecfdf5;color:#047857}
+    .b-pack{background:#fffbeb;color:#b45309}
+    .b-altro{background:#f1f5f9;color:#475569}
     .alerts{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
     .alert{display:flex;gap:10px;padding:11px 14px;border-radius:10px;font-size:12.5px;border:1px solid transparent}
     .a-err{background:var(--err-s);border-color:#fecaca;color:#991b1b}
     .a-warn{background:var(--warn-s);border-color:#fde68a;color:#92400e}
     .a-info{background:var(--pri-s);border-color:#bfdbfe;color:#1e3a8a}
-    .twrap{overflow-x:auto;border:1px solid var(--bd);border-radius:10px}
+    .twrap{overflow-x:auto;border:1px solid var(--bd);border-radius:10px;background:#fff}
     table{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
     th,td{padding:9px 11px;border-bottom:1px solid #eef2f6;text-align:left}
-    th{background:var(--surf2);font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;position:sticky;top:0}
+    th{background:var(--surf2);font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;position:sticky;top:0;z-index:1}
     tr:last-child td{border-bottom:0}tbody tr:hover{background:var(--surf2)}
     tr.tot td{background:#f1f5f9;font-weight:700;border-top:2px solid #cbd5e1;color:var(--txt)}
+    .sticky-col{position:sticky;left:0;background:#fff;z-index:2;box-shadow:1px 0 0 #eef2f6}
+    thead th.sticky-col{background:var(--surf2);z-index:3;box-shadow:1px 0 0 #e2e8f0}
+    tbody tr:hover td.sticky-col{background:var(--surf2)}
+    tr.tot td.sticky-col{background:#f1f5f9}
     .tr{text-align:right}.tc{text-align:center}.t-ok{color:var(--ok)}.t-err{color:var(--err)}.t-pri{color:var(--pri)}.t-mut{color:var(--mut)}
     .ch{position:relative;height:295px;width:100%}.ch-sm{position:relative;height:245px;width:100%}
+    .ch-md{position:relative;height:345px;width:100%}.ch-lg{position:relative;height:405px;width:100%}
     .field{display:flex;flex-direction:column;gap:4px}.field label{font-size:11.5px;font-weight:600;color:#334155}
     input,select,textarea{font:13px/1.3 inherit;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:var(--txt);outline:none;transition:border-color .15s}
     input:focus,select:focus,textarea:focus{border-color:var(--pri);box-shadow:0 0 0 3px rgba(29,78,216,.1)}
     .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.fgrid .full{grid-column:1/-1}
-    .seg{display:inline-flex;background:#e2e8f0;border-radius:9px;padding:3px;gap:2px}
-    .seg button{border:0;background:none;padding:5px 11px;border-radius:7px;font:600 12px/1 inherit;color:#475569;cursor:pointer}
+    .seg{display:inline-flex;background:#e2e8f0;border-radius:9px;padding:3px;gap:2px;flex-wrap:wrap}
+    .seg button{border:0;background:none;padding:5px 11px;border-radius:7px;font:600 12px/1 inherit;color:#475569;cursor:pointer;white-space:nowrap;transition:.12s}
     .seg button.active{background:#fff;color:var(--txt);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+    .chip-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px;background:var(--surf2);border:1px solid var(--bd);border-radius:10px;margin-bottom:12px}
+    .chip-lbl{font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+    .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#475569;font:600 11.5px/1.2 inherit;cursor:pointer;transition:.12s;user-select:none}
+    .chip:hover{border-color:#94a3b8;color:var(--txt)}
+    .chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+    .chip-pre{background:transparent;border-style:dashed;color:var(--pri);border-color:#93c5fd}
+    .chip-pre:hover{background:var(--pri-s);border-color:var(--pri)}
+    .cat-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1.5px solid var(--bd);background:#fff;color:#64748b;font:600 12px/1.2 inherit;cursor:pointer;transition:.12s;user-select:none}
+    .cat-chip .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;opacity:.35;transition:.12s}
+    .cat-chip.on{color:var(--txt);background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.06)}
+    .cat-chip.on .dot{opacity:1}
+    .cat-chip:not(.on){text-decoration:line-through;opacity:.6}
+    .swatch{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:middle}
     .drivers{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
     .drv{background:var(--surf2);border:1px solid var(--bd);border-radius:10px;padding:12px 14px}
     .drv label{display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:6px}
@@ -86,10 +115,17 @@
     .toasts{position:fixed;bottom:20px;right:20px;z-index:150;display:flex;flex-direction:column;gap:8px}
     .toast{background:var(--txt);color:#fff;padding:11px 16px;border-radius:10px;font:500 13px/1.3 inherit;box-shadow:0 8px 24px rgba(0,0,0,.22);max-width:380px}
     .toast.ok{background:#065f46}.toast.err{background:#991b1b}
-    .mt{margin-top:16px}.pm{display:inline-block;padding:2px 6px;border-radius:5px;font-size:10.5px;font-weight:600;background:var(--pri-s);color:var(--pri);margin:1px}.pm-off{background:#f1f5f9;color:#94a3b8}
+    .mt{margin-top:16px}.mt-sm{margin-top:10px}
+    .pm{display:inline-block;padding:2px 6px;border-radius:5px;font-size:10.5px;font-weight:600;background:var(--pri-s);color:var(--pri);margin:1px}.pm-off{background:#f1f5f9;color:#94a3b8}
     .flex-g{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.nw{white-space:nowrap}
+    .note-foot{font-size:11.5px;color:var(--mut);margin-top:10px;line-height:1.45}
+    .comm-det summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--pri);padding:6px 0;user-select:none}
+    .pin-chk{width:15px;height:15px;accent-color:var(--pri);cursor:pointer;vertical-align:middle}
+    .pin-col{width:42px;min-width:42px;max-width:42px;padding:9px 6px !important}
+    .abb-name{max-width:290px;min-width:190px;white-space:normal;line-height:1.3}
+    .sep-v{width:1px;height:18px;background:#cbd5e1;margin:0 2px}
     @media(max-width:1024px){.g-2,.g-21{grid-template-columns:1fr}.navwrap{top:0;position:static}}
-    @media(max-width:640px){.fgrid{grid-template-columns:1fr}}
+    @media(max-width:640px){.fgrid{grid-template-columns:1fr}.ch-lg{height:320px}.ch-md{height:280px}}
     @media(max-width:480px){.pgrid{grid-template-columns:1fr}}
   </style>
 </head>
@@ -113,6 +149,7 @@
     <div class="navtabs">
       <button class="tab-btn active" data-t="ov" onclick="go('ov')">Panoramica & KPI</button>
       <button class="tab-btn" data-t="rev" onclick="go('rev')">Ricavi & Storico</button>
+      <button class="tab-btn" data-t="comm" onclick="go('comm')">Commerciale</button>
       <button class="tab-btn" data-t="cash" onclick="go('cash')">Cassa & Movimenti</button>
       <button class="tab-btn" data-t="rec" onclick="go('rec')">Costi Ricorrenti</button>
       <button class="tab-btn" data-t="proj" onclick="go('proj')">Progetti (P&L)</button>
@@ -143,11 +180,11 @@
       </div>
       <div class="grid g-2 mt">
         <div class="card">
-          <div class="card-hdr"><div><div class="card-t">Storico Annuale Ricavi (DAL vs Competenza Pro-Rata)</div><div class="card-s">Evoluzione 2018–2027 dall'export del gestionale</div></div></div>
+          <div class="card-hdr"><div><div class="card-t" id="ovYT">Storico Annuale Ricavi (DAL vs Competenza Pro-Rata)</div><div class="card-s">Evoluzione storica dall'export del gestionale</div></div></div>
           <div class="ch-sm"><canvas id="cOvY"></canvas></div>
         </div>
         <div class="card">
-          <div class="card-hdr"><div><div class="card-t">Portafoglio Contratti Attivi per Categoria</div><div class="card-s">Distribuzione del valore contrattualizzato attivo</div></div></div>
+          <div class="card-hdr"><div><div class="card-t">Portafoglio Contratti Attivi per Categoria</div><div class="card-s">4 categorie ufficiali: Monocorso, Omnia, Pacchetti Ingressi, Altro</div></div></div>
           <div class="twrap"><table id="tActCat"></table></div>
         </div>
       </div>
@@ -158,7 +195,7 @@
       <div class="grid g-2">
         <div class="card">
           <div class="card-hdr">
-            <div><div class="card-t">Confronto Ricavi Mese per Mese (2025 vs 2026 vs 2027)</div><div class="card-s">Commuta tra vista cassa (data DAL) e competenza (pro-rata DAL–AL)</div></div>
+            <div><div class="card-t" id="revCmpT">Confronto Ricavi Mese per Mese</div><div class="card-s">Commuta tra vista cassa (data DAL) e competenza (pro-rata DAL–AL)</div></div>
             <div class="seg"><button id="rMD" class="active" onclick="setRevM('dal')">DAL (Cassa)</button><button id="rMC" onclick="setRevM('comp')">Competenza</button></div>
           </div>
           <div class="ch"><canvas id="cRevCmp"></canvas></div>
@@ -170,7 +207,7 @@
       </div>
       <div class="grid g-2 mt">
         <div class="card">
-          <div class="card-hdr"><div><div class="card-t">Ricavi per Categoria Abbonamento (2022–2026)</div><div class="card-s">Quote e variazione % rispetto all'anno precedente</div></div></div>
+          <div class="card-hdr"><div><div class="card-t" id="tCatTitle">Ricavi per Categoria Abbonamento</div><div class="card-s">Quote e variazione % rispetto all'anno precedente (4 categorie ufficiali)</div></div></div>
           <div class="twrap"><table id="tCat"></table></div>
         </div>
         <div class="card">
@@ -194,7 +231,150 @@
       </div>
     </section>
 
-    <!-- TAB 3: CASSA -->
+    <!-- TAB 3: COMMERCIALE -->
+    <section id="tab-comm" class="pane">
+      <div id="commWarn" class="alerts"></div>
+      <div id="kpiComm" class="grid g-kpi"></div>
+
+      <!-- GRAFICO A BANDE (STYLE DISTRIBUZIONE PIL GLOBALE) -->
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <div class="card-t">Distribuzione Mensile per Categoria (Bande di Quota)</div>
+            <div class="card-s" id="commBandSub">Andamento mese per mese negli anni selezionati: osserva quali bande si allargano o si restringono</div>
+          </div>
+          <div class="flex-g">
+            <div class="seg" title="Metrica commerciale">
+              <button id="cmMDal" class="active" onclick="setCommMetric('dal')">Ricavi DAL (€)</button>
+              <button id="cmMComp" onclick="setCommMetric('comp')">Competenza (€)</button>
+              <button id="cmMCnt" onclick="setCommMetric('cnt')">Contratti (#)</button>
+              <button id="cmMPos" onclick="setCommMetric('pos')">Paganti &gt;€0</button>
+            </div>
+            <div class="seg" title="Modalità di visualizzazione">
+              <button id="cmVShare" class="active" onclick="setCommBandMode('share')">Quote % (100%)</button>
+              <button id="cmVAbs" onclick="setCommBandMode('abs')">Valori Assoluti</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chip-bar">
+          <span class="chip-lbl">Anni:</span>
+          <div id="commYrChips" class="flex-g" style="gap:5px"></div>
+          <span class="sep-v"></span>
+          <button class="chip chip-pre" onclick="setCommYrPreset('last3')">Ultimi 3 anni</button>
+          <button class="chip chip-pre" onclick="setCommYrPreset('base5')">Ultimi 5 anni</button>
+          <button class="chip chip-pre" onclick="setCommYrPreset('all')">Tutti</button>
+        </div>
+
+        <div class="flex-g" style="margin-bottom:10px;justify-content:space-between">
+          <div id="commCatChips" class="flex-g" style="gap:6px"></div>
+          <small style="color:var(--mut);font-size:11.5px">Clicca una categoria per nasconderla/isolarla (in Quote % le restanti si rinormalizzano al 100%)</small>
+        </div>
+
+        <div class="ch-lg"><canvas id="cCommBand"></canvas></div>
+
+        <div class="twrap mt"><table id="tCommMix"></table></div>
+        <details class="comm-det mt-sm">
+          <summary>Mostra dettaglio tabellare mese × mese (quote % e valori)</summary>
+          <div class="twrap mt-sm"><table id="tCommBandM"></table></div>
+        </details>
+      </div>
+
+      <!-- SERIE STORICA ABBONAMENTI PIÙ VENDUTI -->
+      <div class="card mt">
+        <div class="card-hdr">
+          <div>
+            <div class="card-t">Serie Storica degli Abbonamenti Più Venduti</div>
+            <div class="card-s" id="commHistSub">Evoluzione annuale completa per singolo nome abbonamento</div>
+          </div>
+          <div class="flex-g">
+            <div class="seg">
+              <button id="ahMSum" class="active" onclick="setAbbMetric('sum')">Ricavi (€)</button>
+              <button id="ahMCnt" onclick="setAbbMetric('cnt')">N. Venduti</button>
+              <button id="ahMPos" onclick="setAbbMetric('pos')">N. Paganti</button>
+            </div>
+            <select id="ahCat" onchange="renderCommAbbAll()">
+              <option value="ALL">Tutte le categorie</option>
+            </select>
+            <select id="ahTopN" onchange="renderCommAbbAll()">
+              <option value="5">Top 5</option>
+              <option value="8" selected>Top 8</option>
+              <option value="10">Top 10</option>
+              <option value="15">Top 15</option>
+            </select>
+            <select id="ahScope" onchange="renderCommAbbAll()" title="Periodo di riferimento per serie storica e tabella">
+              <option value="all" selected>Tutta la serie storica</option>
+              <option value="sel">Solo anni selezionati sopra</option>
+            </select>
+            <div class="seg">
+              <button id="ahTLine" class="active" onclick="setAbbChartType('line')">Linee</button>
+              <button id="ahTBar" onclick="setAbbChartType('bar')">Barre</button>
+              <button id="ahTArea" onclick="setAbbChartType('area')">Area Imp.</button>
+            </div>
+          </div>
+        </div>
+        <div id="ahPinBar" style="display:none;margin-bottom:10px" class="flex-g"></div>
+        <div class="ch-md"><canvas id="cCommAbbHist"></canvas></div>
+      </div>
+
+      <!-- CLASSIFICA ORIZZONTALE + TICKET MEDIO PER CATEGORIA -->
+      <div class="grid g-2 mt">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <div class="card-t">Classifica Top Abbonamenti</div>
+              <div class="card-s">Barre colorate in base alla categoria ufficiale</div>
+            </div>
+            <select id="ahBarYr" onchange="renderCommTopBar()"></select>
+          </div>
+          <div class="ch-md"><canvas id="cCommTopBar"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <div class="card-t">Ticket Medio Paganti per Categoria</div>
+              <div class="card-s">Ricavi DAL divisi per numero di contratti con valore &gt; €0</div>
+            </div>
+            <div class="seg">
+              <button id="tkMYr" class="active" onclick="setTicketMode('yr')">Annuale</button>
+              <button id="tkMMo" onclick="setTicketMode('mo')">Mensile (anni sel.)</button>
+            </div>
+          </div>
+          <div class="ch-md"><canvas id="cCommTicket"></canvas></div>
+        </div>
+      </div>
+
+      <!-- TABELLA SERIE STORICA COMPLETA -->
+      <div class="card mt">
+        <div class="card-hdr">
+          <div>
+            <div class="card-t">Tabella Serie Storica Completa Abbonamenti</div>
+            <div class="card-s">Spunta uno o più abbonamenti per confrontarli direttamente nel grafico trend sopra</div>
+          </div>
+          <div class="flex-g">
+            <button class="btn btn-gh btn-sm" onclick="exportCommCsv()">⬇ Esporta CSV</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <input id="ahQ" placeholder="Cerca nome abbonamento..." oninput="COMM.showAll=false;renderCommAbbTable()" style="min-width:240px">
+          <select id="ahSort" onchange="renderCommAbbTable()">
+            <option value="total">Ordina: Totale metrica</option>
+            <option value="sum">Ordina: Fatturato totale (€)</option>
+            <option value="pos">Ordina: N. paganti (&gt;€0)</option>
+            <option value="cnt">Ordina: N. venduti (incl. €0)</option>
+            <option value="avg">Ordina: Ticket medio (€/pag.)</option>
+            <option value="yoy">Ordina: Var. YoY %</option>
+            <option value="name">Ordina: Nome (A–Z)</option>
+          </select>
+          <span id="ahCountInfo" style="font-size:12px;color:var(--mut);margin-left:auto"></span>
+        </div>
+        <div class="twrap"><table id="tCommAbb"></table></div>
+        <div id="ahMoreWrap" class="tc mt-sm"></div>
+        <div id="commFoot" class="note-foot"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CASSA -->
     <section id="tab-cash" class="pane">
       <div class="card">
         <div class="card-hdr">
@@ -224,7 +404,7 @@
       </div>
     </section>
 
-    <!-- TAB 4: RICORRENTI -->
+    <!-- TAB 5: RICORRENTI -->
     <section id="tab-rec" class="pane">
       <div id="kpiRec" class="grid g-kpi"></div>
       <div class="card">
@@ -246,7 +426,7 @@
       </div>
     </section>
 
-    <!-- TAB 5: PROGETTI -->
+    <!-- TAB 6: PROGETTI -->
     <section id="tab-proj" class="pane">
       <div id="kpiProj" class="grid g-kpi"></div>
       <div class="card">
@@ -259,7 +439,7 @@
       <div id="pCards" class="pgrid"></div>
     </section>
 
-    <!-- TAB 6: BUDGET -->
+    <!-- TAB 7: BUDGET -->
     <section id="tab-bud" class="pane">
       <div class="card">
         <div class="card-hdr">
@@ -398,12 +578,42 @@
     const $=id=>document.getElementById(id),
       MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'],
       MBR=['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'],
-      CATS=['Trimestrale','Ingressi / Drop-in','Mensile','Annuale','Semestrale','Personal Trainer','Altro / Programmi'];
-    let S=null, CH={}, OVM='cassa', RVM='dal', HMM='dal', CSVTXT='';
+      DEFAULT_CATS=['Monocorso','Omnia','Pacchetti Ingressi','Altro'],
+      CAT_STYLE={
+        'Monocorso':{hex:'#2563eb',fill:'rgba(37,99,235,0.80)',badge:'b-mono'},
+        'Omnia':{hex:'#059669',fill:'rgba(5,150,105,0.80)',badge:'b-omnia'},
+        'Pacchetti Ingressi':{hex:'#d97706',fill:'rgba(217,119,6,0.82)',badge:'b-pack'},
+        'Altro':{hex:'#64748b',fill:'rgba(100,116,139,0.72)',badge:'b-altro'}
+      },
+      HIST_PAL=['#1d4ed8','#059669','#d97706','#7c3aed','#dc2626','#0891b2','#be185d','#4d7c0f','#ea580c','#4f46e5','#0d9488','#b45309','#64748b','#9333ea','#e11d48'];
+
+    let S=null, CH={}, OVM='cassa', RVM='dal', HMM='dal', CSVTXT='', CUR_TAB='ov';
+    const COMM={
+      metric:'dal',     // 'dal' | 'comp' | 'cnt' | 'pos'
+      bandMode:'share', // 'share' | 'abs'
+      selYrs:[],        // array di anni numerici attivi per il grafico a bande
+      visCats:{'Monocorso':true,'Omnia':true,'Pacchetti Ingressi':true,'Altro':true},
+      abbMetric:'sum',  // 'sum' | 'cnt' | 'pos'
+      abbChart:'line',  // 'line' | 'bar' | 'area'
+      tkMode:'yr',      // 'yr' | 'mo'
+      pinned:[],        // indici numerici in S.csv.comm.abbHist
+      showAll:false,
+      inited:false
+    };
+
+    const getCats=()=>{
+      const c=S?.csv?.comm?.categories||S?.csv?.categories;
+      return Array.isArray(c)&&c.length?c:DEFAULT_CATS;
+    };
+    const catCol=c=>CAT_STYLE[c]||{hex:'#64748b',fill:'rgba(100,116,139,0.72)',badge:'b-altro'};
+    const catBadge=c=>`<span class="badge ${catCol(c).badge}"><span class="swatch" style="background:${catCol(c).hex};margin-right:4px"></span>${esc(c)}</span>`;
 
     const fE=(n,d=0)=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR',minimumFractionDigits:d,maximumFractionDigits:d}).format(+n||0),
       fE2=n=>fE(n,2),
+      fN=n=>new Intl.NumberFormat('it-IT').format(Math.round(+n||0)),
       fP=(n,d=1)=>((+n||0)*100).toFixed(d).replace('.',',')+'%',
+      fPct100=(n,d=1)=>(+n||0).toFixed(d).replace('.',',')+'%',
+      fPP=(n,d=1)=>((n>=0?'+':'')+n.toFixed(d).replace('.',',')+' pp'),
       esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
       openM=id=>$(id).classList.add('open'),
       closeM=id=>$(id).classList.remove('open'),
@@ -413,15 +623,68 @@
     const tipE={tooltip:{callbacks:{label:c=>`${c.dataset.label?c.dataset.label+': ':''}${fE2(c.parsed.y??c.parsed)}`}}};
     const axE={y:{ticks:{callback:v=>fE(v)}}};
 
+    // Plugin locale per il grafico a bande Commerciale: separatori verticali anno, etichette anno in alto, cursore verticale hover
+    const bandOverlayPlugin={
+      id:'bandOverlayPlugin',
+      afterDatasetsDraw(chart){
+        const marks=chart.options.plugins?.bandOverlay?.marks||[];
+        const xScale=chart.scales?.x, yScale=chart.scales?.y;
+        if(!xScale||!yScale)return;
+        const {ctx}=chart;
+        ctx.save();
+        ctx.font='700 11px Inter, system-ui, sans-serif';
+        ctx.textAlign='center';
+        ctx.textBaseline='bottom';
+        marks.forEach((mk,mi)=>{
+          const xStart=xScale.getPixelForValue(mk.startIdx);
+          const xEnd=xScale.getPixelForValue(mk.endIdx);
+          if(mi>0){
+            const prevEnd=xScale.getPixelForValue(mk.startIdx-1);
+            const xLine=(prevEnd+xStart)/2;
+            ctx.beginPath();
+            ctx.strokeStyle='rgba(15,23,42,0.28)';
+            ctx.lineWidth=1;
+            ctx.setLineDash([4,3]);
+            ctx.moveTo(xLine,yScale.top-4);
+            ctx.lineTo(xLine,yScale.bottom);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          const cx=(xStart+xEnd)/2;
+          if(xEnd-xStart>=22||marks.length<=6){
+            ctx.fillStyle='#334155';
+            ctx.fillText(String(mk.year),cx,yScale.top-6);
+          }
+        });
+        const active=chart.tooltip?.getActiveElements?.()||[];
+        if(active.length){
+          const ax=active[0].element?.x;
+          if(typeof ax==='number'){
+            ctx.beginPath();
+            ctx.strokeStyle='rgba(15,23,42,0.55)';
+            ctx.lineWidth=1.2;
+            ctx.moveTo(ax,yScale.top);
+            ctx.lineTo(ax,yScale.bottom);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    };
+
     function toast(msg,t=''){
       const e=document.createElement('div');e.className='toast '+t;e.textContent=msg;
       $('toasts').appendChild(e);setTimeout(()=>{e.style.opacity='0';e.style.transition='.3s';setTimeout(()=>e.remove(),300)},3800);
     }
 
     function go(t){
+      CUR_TAB=t;
       document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
       document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));
-      setTimeout(()=>Object.values(CH).forEach(c=>{try{c.resize()}catch(_){}}),60);
+      setTimeout(()=>{
+        if(t==='comm'&&S?.csv?.comm)renderComm();
+        Object.values(CH).forEach(c=>{try{c.resize()}catch(_){}});
+      },60);
     }
 
     function gas(fn,args,msg){
@@ -433,8 +696,8 @@
       });
     }
 
-    const load=(y,f)=>gas('getDashboardData',[+y||2027,!!f],'Lettura database Google Sheets...').then(apply).catch(e=>{toast('Errore: '+(e.message||e),'err');$('metaLine').textContent=e.message||'Errore'});
-    const syncAll=()=>gas('syncAllSummarySheets',[],'Ricalcolo fogli...').then(()=>load($('budYr').value,true)).then(()=>toast('Fogli sincronizzati!','ok')).catch(e=>toast('Errore: '+(e.message||e),'err'));
+    const load=(y,f)=>gas('getDashboardData',[+y||2027,!!f,false],'Lettura database Google Sheets...').then(apply).catch(e=>{toast('Errore: '+(e.message||e),'err');$('metaLine').textContent=e.message||'Errore'});
+    const syncAll=()=>gas('syncAllSummarySheets',[+$('budYr').value||2027,true],'Ricalcolo fogli e cache commerciale...').then(r=>r?.data?apply(r.data):load($('budYr').value,true)).then(()=>toast('Fogli e cache sincronizzati!','ok')).catch(e=>toast('Errore: '+(e.message||e),'err'));
 
     addEventListener('DOMContentLoaded',()=>{
       ['rMese','pMI','gM'].forEach(i=>$(i).innerHTML=MESI.map((m,k)=>`<option value="${k+1}">${k+1} - ${m}</option>`).join(''));
@@ -447,45 +710,64 @@
     });
 
     function apply(d){
+      if(!d.csv && S?.csv) d.csv=S.csv;
+      const csvChanged = !S || S.csv !== d.csv;
       S=d;
-      $('metaLine').textContent=`${d.meta.spreadsheetName} • ${d.csv.totalRows.toLocaleString('it-IT')} abbonamenti • Aggiornato: ${d.meta.generatedAt}`;
+      const bYr=d.meta.baseYear||2026;
+      $('metaLine').textContent=`${d.meta.spreadsheetName} • ${d.csv.totalRows.toLocaleString('it-IT')} abbonamenti • Aggiornato: ${d.meta.generatedAt}${d.meta.csvCacheHit?' (cache)':''}`;
       const fYrs=[...new Set(d.model.flowRows.map(r=>r.anno))].sort();
-      ['ovYr','cashYr'].forEach(id=>{const el=$(id),p=el.value;el.innerHTML=fYrs.map(y=>`<option value="${y}">${y}${y>=d.meta.targetYear?' (Budget)':''}</option>`).join('');el.value=p&&fYrs.includes(+p)?p:String(fYrs.includes(2026)?2026:fYrs.at(-1))});
-      const tYrs=Object.keys(d.csv.topAbbYear).map(Number).sort((a,b)=>b-a);
-      $('topYr').innerHTML=tYrs.map(y=>`<option value="${y}">${y}</option>`).join('');if(tYrs.includes(2026))$('topYr').value='2026';
+      ['ovYr','cashYr'].forEach(id=>{
+        const el=$(id),p=el.value;
+        el.innerHTML=fYrs.map(y=>`<option value="${y}">${y}${y>=d.meta.targetYear?' (Budget)':''}</option>`).join('');
+        el.value=p&&fYrs.includes(+p)?p:String(fYrs.includes(bYr)?bYr:fYrs.at(-1));
+      });
+      const tYrs=Object.keys(d.csv.topAbbYear||{}).map(Number).sort((a,b)=>b-a);
+      const prevTop=$('topYr').value;
+      $('topYr').innerHTML=tYrs.map(y=>`<option value="${y}">${y}</option>`).join('');
+      if(prevTop&&tYrs.includes(+prevTop))$('topYr').value=prevTop;
+      else if(tYrs.includes(bYr))$('topYr').value=String(bYr);
       const mYrs=[...new Set(d.movements.map(m=>m.anno).concat([2025,2026,2027]))].sort((a,b)=>b-a);
       $('fY').innerHTML='<option value="">Tutti gli anni</option>'+mYrs.map(y=>`<option value="${y}">${y}</option>`).join('');
       const pOpt=d.projects.map(p=>`<option value="${esc(p.id)}">#${esc(p.id)} — ${esc(p.nome)}</option>`).join('');
       $('mProjS').innerHTML='<option value="">-- Nessun progetto --</option>'+pOpt;
       $('fP').innerHTML='<option value="">Tutti i progetti</option>'+pOpt;
+      if(csvChanged){
+        COMM.pinned=[];
+        initCommState();
+      }
       resetBud(false);
       renderOv();renderRev();renderCash();renderRec();renderProj();renderBud();
+      if(csvChanged||CUR_TAB==='comm')renderComm();
     }
 
-    /* TAB 1 */
+    /* ============================================================================
+     * TAB 1: PANORAMICA
+     * ============================================================================ */
     function setOvMode(m){OVM=m;$('ovMC').classList.toggle('active',m==='cassa');$('ovMP').classList.toggle('active',m==='prev');renderOvCharts()}
     function renderOv(){
-      const {csv,model:M,params:P}=S, y25=csv.byYearStats[2025]||{}, y26=csv.byYearStats[2026]||{},
-        yoy=y25.dal?(y26.dal/y25.dal-1):0, f26=M.flowRows.filter(r=>r.anno===2026), end26=f26.length?f26.at(-1).cassaCumulata:0, A=csv.audit, al=[];
+      const {csv,model:M,params:P}=S, bY=M.baseYear||2026, pY=bY-1,
+        yP=csv.byYearStats[pY]||{}, yB=csv.byYearStats[bY]||{},
+        yoy=yP.dal?(yB.dal/yP.dal-1):0, fB=M.flowRows.filter(r=>r.anno===bY), endB=fB.length?fB.at(-1).cassaCumulata:0, A=csv.audit, al=[];
       if(csv.corruptedDurationCount>0)al.push(`<div class="alert a-err"><strong>⚠ Bug Formato VALORE (${csv.corruptedDurationCount.toLocaleString('it-IT')} righe):</strong> trovate durate (es. <code>PT120H00M00.000S</code>). Usa <strong>⬆ Importa CSV</strong> per ricaricare i dati puliti.</div>`);
       if(!M.recAnnualTotal)al.push(`<div class="alert a-warn"><strong>⚠ Costi Ricorrenti a € 0/anno:</strong> aggiungi affitto, utenze e staff nel tab <strong>Costi Ricorrenti</strong> per non sovrastimare cassa e tasse.</div>`);
       if(A.duplicateCount>0)al.push(`<div class="alert a-warn"><strong>Audit CSV:</strong> ${A.duplicateCount} duplicati (${fE2(A.duplicateSum)}) • € 0: ${A.zeroCount} • Date future: ${A.futureCount} (${fE2(A.futureSum)}).</div>`);
       if(A.expiryBuckets.le30.count>0)al.push(`<div class="alert a-info"><strong>Rinnovi prioritari:</strong> ${A.expiryBuckets.le30.count} contratti attivi (${fE(A.expiryBuckets.le30.val)}) scadono entro 30 gg dal ${esc(A.refDate)}.</div>`);
       $('alerts').innerHTML=al.join('');
       $('kpiOv').innerHTML=kpiHtml([
-        ['Ricavi 2026 (DAL)',fE(y26.dal||0),`<span class="badge ${yoy>=0?'b-ok':'b-err'}">${yoy>=0?'+':''}${fP(yoy)} vs 2025</span> ${y26.clientiUnici||0} clienti`],
-        ['Competenza Pro-Rata 2026',fE(y26.comp||0),'Ripartizione giornaliera DAL–AL'],
+        [`Ricavi ${bY} (DAL)`,fE(yB.dal||0),`<span class="badge ${yoy>=0?'b-ok':'b-err'}">${yoy>=0?'+':''}${fP(yoy)} vs ${pY}</span> ${yB.clientiUnici||0} clienti`],
+        [`Competenza Pro-Rata ${bY}`,fE(yB.comp||0),'Ripartizione giornaliera DAL–AL'],
         [`Run-Rate FY${M.baseYear}`,fE(M.runRateBaseYear),`Budget ${M.targetYear}: ${fE(M.budgetRicaviTotal)}`],
         ['Contratti Attivi',fE(A.activeValue),`${A.activeCount} abb. • ${A.activeUniqueClients} clienti unici`],
         ['Costi Ricorrenti / Anno',fE(M.recAnnualTotal),`${fE(M.recAnnualTotal/12)}/mese equiv.`],
-        ['Cassa Cumulata Fine 2026',fE(end26),`<span class="badge ${end26>=P.sogliaCassaMinima?'b-ok':'b-err'}">${end26>=P.sogliaCassaMinima?'Sopra soglia':'Sotto soglia'} (${fE(P.sogliaCassaMinima)})</span>`]
+        [`Cassa Cumulata Fine ${bY}`,fE(endB),`<span class="badge ${endB>=P.sogliaCassaMinima?'b-ok':'b-err'}">${endB>=P.sogliaCassaMinima?'Sopra soglia':'Sotto soglia'} (${fE(P.sogliaCassaMinima)})</span>`]
       ]);
       const cr=A.activeByCategory||[];
-      $('tActCat').innerHTML=`<thead><tr><th>Categoria</th><th class="tr">Contratti</th><th class="tr">Valore EUR</th><th class="tr">Quota %</th></tr></thead><tbody>${cr.map(c=>`<tr><td>${esc(c.cat)}</td><td class="tr num">${c.count}</td><td class="tr num">${fE2(c.val)}</td><td class="tr num">${fP(A.activeValue?c.val/A.activeValue:0)}</td></tr>`).join('')}<tr class="tot"><td>Totale Attivi</td><td class="tr num">${A.activeCount}</td><td class="tr num">${fE2(A.activeValue)}</td><td class="tr num">100,0%</td></tr></tbody>`;
+      $('tActCat').innerHTML=`<thead><tr><th>Categoria</th><th class="tr">Contratti</th><th class="tr">Valore EUR</th><th class="tr">Quota %</th></tr></thead><tbody>${cr.map(c=>`<tr><td>${catBadge(c.cat)}</td><td class="tr num">${c.count}</td><td class="tr num">${fE2(c.val)}</td><td class="tr num">${fP(A.activeValue?c.val/A.activeValue:0)}</td></tr>`).join('')}<tr class="tot"><td>Totale Attivi</td><td class="tr num">${A.activeCount}</td><td class="tr num">${fE2(A.activeValue)}</td><td class="tr num">100,0%</td></tr></tbody>`;
       renderOvCharts();
     }
     function renderOvCharts(){
-      const yr=+$('ovYr').value||2026, rows=S.model.flowRows.filter(r=>r.anno===yr),
+      const bY=S.meta.baseYear||2026, tY=S.meta.targetYear||2027,
+        yr=+$('ovYr').value||bY, rows=S.model.flowRows.filter(r=>r.anno===yr),
         ent=rows.map(r=>OVM==='prev'?r.totaleEntratePreviste:r.totaleEntrateCassa),
         usc=rows.map(r=>OVM==='prev'?r.totaleUscitePreviste:r.totaleUsciteCassa);
       mkCh('ovM','cOvM',{type:'bar',data:{labels:MBR,datasets:[
@@ -494,52 +776,745 @@
         {label:'Margine Mensile',data:ent.map((v,i)=>+(v-usc[i]).toFixed(2)),type:'line',borderColor:'#1d4ed8',backgroundColor:'#1d4ed8',borderWidth:2.5,tension:.3,pointRadius:3.5,order:1}
       ]},options:{responsive:true,maintainAspectRatio:false,plugins:tipE,scales:axE}});
       const eb=S.csv.audit.expiryBuckets;
+      const eLbls=[],eVals=[],eCols=[];
+      if((eb.expired?.count||0)>0){eLbls.push(`Scaduti (${eb.expired.count})`);eVals.push(eb.expired.val);eCols.push('#991b1b');}
+      eLbls.push(`<=30 gg (${eb.le30.count})`,`31–60 gg (${eb.b31_60.count})`,`61–90 gg (${eb.b61_90.count})`,`>90 gg (${eb.gt90.count})`);
+      eVals.push(eb.le30.val,eb.b31_60.val,eb.b61_90.val,eb.gt90.val);
+      eCols.push('#ef4444','#f59e0b','#3b82f6','#10b981');
+      if((eb.noEndDate?.count||0)>0){eLbls.push(`Senza data fine (${eb.noEndDate.count})`);eVals.push(eb.noEndDate.val);eCols.push('#94a3b8');}
       $('expSub').textContent=`${S.csv.audit.activeCount} contratti • ${fE(S.csv.audit.activeValue)}`;
-      mkCh('exp','cExp',{type:'doughnut',data:{labels:[`<=30 gg (${eb.le30.count})`,`31–60 gg (${eb.b31_60.count})`,`61–90 gg (${eb.b61_90.count})`,`>90 gg (${eb.gt90.count})`],datasets:[{data:[eb.le30.val,eb.b31_60.val,eb.b61_90.val,eb.gt90.val],backgroundColor:['#ef4444','#f59e0b','#3b82f6','#10b981'],borderWidth:2,borderColor:'#fff'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},...tipE}}});
-      const yrs=S.csv.years.filter(y=>y<=2027);
+      mkCh('exp','cExp',{type:'doughnut',data:{labels:eLbls,datasets:[{data:eVals,backgroundColor:eCols,borderWidth:2,borderColor:'#fff'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},...tipE}}});
+      const yrs=S.csv.years.filter(y=>y<=tY);
+      $('ovYT').textContent=`Storico Annuale Ricavi (DAL vs Competenza Pro-Rata, ${yrs[0]||2018}–${yrs.at(-1)||tY})`;
       mkCh('ovY','cOvY',{type:'bar',data:{labels:yrs,datasets:[
         {label:'Ricavi DAL',data:yrs.map(y=>S.csv.byYearStats[y]?.dal||0),backgroundColor:'rgba(37,99,235,.8)',borderRadius:4},
         {label:'Competenza Pro-Rata',data:yrs.map(y=>S.csv.byYearStats[y]?.comp||0),backgroundColor:'rgba(124,58,237,.65)',borderRadius:4}
       ]},options:{responsive:true,maintainAspectRatio:false,plugins:tipE,scales:axE}});
     }
 
-    /* TAB 2 */
+    /* ============================================================================
+     * TAB 2: RICAVI & STORICO
+     * ============================================================================ */
     function setRevM(m){RVM=m;$('rMD').classList.toggle('active',m==='dal');$('rMC').classList.toggle('active',m==='comp');renderRevCmp()}
     function setHmM(m){HMM=m;$('hMD').classList.toggle('active',m==='dal');$('hMC').classList.toggle('active',m==='comp');renderHm()}
     function renderRev(){
       renderRevCmp();
-      const yrs=S.csv.years.filter(y=>y<=2026), cy=S.csv.byCategoryYear||{}, tot26=S.csv.byYearStats[2026]?.dal||0, yC=[2022,2023,2024,2025,2026];
+      const bY=S.meta.baseYear||2026, pY=bY-1, cats=getCats(),
+        yrs=S.csv.years.filter(y=>y<=bY), cy=S.csv.byCategoryYear||{}, totB=S.csv.byYearStats[bY]?.dal||0,
+        yC=[bY-4,bY-3,bY-2,bY-1,bY];
       mkCh('ct','cCliTik',{type:'bar',data:{labels:yrs,datasets:[
         {label:'Clienti Unici',data:yrs.map(y=>S.csv.byYearStats[y]?.clientiUnici||0),backgroundColor:'rgba(16,185,129,.75)',yAxisID:'y',borderRadius:4},
         {label:'Ticket Medio Pos. (€)',data:yrs.map(y=>S.csv.byYearStats[y]?.ticketMedioPos||0),type:'line',borderColor:'#d97706',backgroundColor:'#d97706',borderWidth:2.5,yAxisID:'y1',tension:.25}
       ]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{position:'left',title:{display:true,text:'Clienti'}},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{callback:v=>'€'+v}}}}});
-      $('tCat').innerHTML=`<thead><tr><th>Categoria</th>${yC.map(y=>`<th class="tr">${y}</th>`).join('')}<th class="tr">Quota 2026</th><th class="tr">Var % 25–26</th></tr></thead><tbody>${CATS.map(c=>{const m=cy[c]||{},d=m[2025]?m[2026]/m[2025]-1:null;return`<tr><td><strong>${esc(c)}</strong></td>${yC.map(y=>`<td class="tr num">${fE(m[y]||0)}</td>`).join('')}<td class="tr num">${fP(tot26?(m[2026]||0)/tot26:0)}</td><td class="tr num ${d===null?'t-mut':d>=0?'t-ok':'t-err'}">${d===null?'—':(d>=0?'+':'')+fP(d)}</td></tr>`}).join('')}</tbody>`;
+      $('tCatTitle').textContent=`Ricavi per Categoria Abbonamento (${yC[0]}–${bY})`;
+      const colTots=yC.map(y=>cats.reduce((a,c)=>a+(+(cy[c]?.[y]||0)),0)),
+        totP=colTots[yC.indexOf(pY)]||0, totBD=colTots[yC.indexOf(bY)]||0, totDiff=totP?totBD/totP-1:null;
+      $('tCat').innerHTML=`<thead><tr><th>Categoria</th>${yC.map(y=>`<th class="tr">${y}</th>`).join('')}<th class="tr">Quota ${bY}</th><th class="tr">Var % ${String(pY).slice(2)}–${String(bY).slice(2)}</th></tr></thead><tbody>${cats.map(c=>{const m=cy[c]||{},d=m[pY]?(m[bY]||0)/m[pY]-1:null;return`<tr><td>${catBadge(c)}</td>${yC.map(y=>`<td class="tr num">${fE(m[y]||0)}</td>`).join('')}<td class="tr num">${fP(totB?(m[bY]||0)/totB:0)}</td><td class="tr num ${d===null?'t-mut':d>=0?'t-ok':'t-err'}">${d===null?'—':(d>=0?'+':'')+fP(d)}</td></tr>`}).join('')}<tr class="tot"><td>Totale</td>${colTots.map(v=>`<td class="tr num">${fE(v)}</td>`).join('')}<td class="tr num">100,0%</td><td class="tr num ${totDiff===null?'t-mut':totDiff>=0?'t-ok':'t-err'}">${totDiff===null?'—':(totDiff>=0?'+':'')+fP(totDiff)}</td></tr></tbody>`;
       renderTopAbb();
-      const yS=S.csv.years.filter(y=>y<=2028);
-      $('tYr').innerHTML=`<thead><tr><th>Anno</th><th class="tr">N. Abb.</th><th class="tr">Righe €0</th><th class="tr">Clienti</th><th class="tr">Ricavi DAL</th><th class="tr">YoY %</th><th class="tr">Competenza</th><th class="tr">Ticket Pos.</th></tr></thead><tbody>${yS.map((y,i)=>{const s=S.csv.byYearStats[y]||{},pr=i?S.csv.byYearStats[yS[i-1]]?.dal||0:0,d=pr?s.dal/pr-1:null;return`<tr><td><strong>${y}</strong></td><td class="tr num">${s.nAbb||0}</td><td class="tr num">${s.zeroRows||0}</td><td class="tr num">${s.clientiUnici||0}</td><td class="tr num">${fE2(s.dal||0)}</td><td class="tr num ${d===null?'t-mut':d>=0?'t-ok':'t-err'}">${d===null?'—':(d>=0?'+':'')+fP(d)}</td><td class="tr num">${fE2(s.comp||0)}</td><td class="tr num">${fE2(s.ticketMedioPos||0)}</td></tr>`}).join('')}<tr class="tot"><td colspan="4">Totale Riconciliato 2018–2028</td><td class="tr num">${fE2(S.csv.totalDal)}</td><td></td><td class="tr num">${fE2(S.csv.totalComp)}</td><td></td></tr></tbody>`;
+      const yS=S.csv.years.filter(y=>y<=Math.max(2028,S.meta.targetYear||2027));
+      const beyNote=S.csv.compBeyond2027>0?` (incluso residuo comp. >2027: ${fE2(S.csv.compBeyond2027)})`:'';
+      $('tYr').innerHTML=`<thead><tr><th>Anno</th><th class="tr">N. Abb.</th><th class="tr">Righe €0</th><th class="tr">Clienti</th><th class="tr">Ricavi DAL</th><th class="tr">YoY %</th><th class="tr">Competenza</th><th class="tr">Ticket Pos.</th></tr></thead><tbody>${yS.map((y,i)=>{const s=S.csv.byYearStats[y]||{},pr=i?S.csv.byYearStats[yS[i-1]]?.dal||0:0,d=pr?s.dal/pr-1:null;return`<tr><td><strong>${y}</strong></td><td class="tr num">${s.nAbb||0}</td><td class="tr num">${s.zeroRows||0}</td><td class="tr num">${s.clientiUnici||0}</td><td class="tr num">${fE2(s.dal||0)}</td><td class="tr num ${d===null?'t-mut':d>=0?'t-ok':'t-err'}">${d===null?'—':(d>=0?'+':'')+fP(d)}</td><td class="tr num">${fE2(s.comp||0)}</td><td class="tr num">${fE2(s.ticketMedioPos||0)}</td></tr>`}).join('')}<tr class="tot"><td colspan="4">Totale Riconciliato ${S.csv.minYear}–${S.csv.maxYear}${beyNote}</td><td class="tr num">${fE2(S.csv.totalDal)}</td><td></td><td class="tr num">${fE2(S.csv.totalComp)}</td><td></td></tr></tbody>`;
       renderHm();
     }
     function renderRevCmp(){
+      const tY=S.meta.targetYear||2027, bY=tY-1, pY=tY-2;
+      $('revCmpT').textContent=`Confronto Ricavi Mese per Mese (${pY} vs ${bY} vs ${tY})`;
       const src=RVM==='dal'?S.csv.dalByYearMonth:S.csv.compByYearMonth;
       mkCh('rc','cRevCmp',{type:'line',data:{labels:MBR,datasets:[
-        {label:'2025',data:src['2025']||[],borderColor:'#94a3b8',backgroundColor:'#94a3b8',borderWidth:2,tension:.3},
-        {label:'2026',data:src['2026']||[],borderColor:'#1d4ed8',backgroundColor:'rgba(29,78,216,.1)',fill:true,borderWidth:2.8,tension:.3},
-        {label:'2027 (contratt.)',data:src['2027']||[],borderColor:'#10b981',borderDash:[5,5],borderWidth:2,tension:.3}
+        {label:String(pY),data:src[String(pY)]||[],borderColor:'#94a3b8',backgroundColor:'#94a3b8',borderWidth:2,tension:.3},
+        {label:String(bY),data:src[String(bY)]||[],borderColor:'#1d4ed8',backgroundColor:'rgba(29,78,216,.1)',fill:true,borderWidth:2.8,tension:.3},
+        {label:`${tY} (contratt.)`,data:src[String(tY)]||[],borderColor:'#10b981',borderDash:[5,5],borderWidth:2,tension:.3}
       ]},options:{responsive:true,maintainAspectRatio:false,plugins:tipE,scales:axE}});
     }
     function renderTopAbb(){
-      const yr=$('topYr').value||'2026',list=(S.csv.topAbbYear[yr]||[]).slice(0,12),tot=S.csv.byYearStats[yr]?.dal||0;
-      $('tTop').innerHTML=`<thead><tr><th>Abbonamento</th><th class="tr">N.</th><th class="tr">Ricavi EUR</th><th class="tr">Media</th><th class="tr">Quota</th></tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.nome)}</td><td class="tr num">${a.count}</td><td class="tr num">${fE(a.sum)}</td><td class="tr num">${fE2(a.avg)}</td><td class="tr num">${fP(tot?a.sum/tot:0)}</td></tr>`).join('')}</tbody>`;
+      const yr=$('topYr').value||String(S.meta.baseYear||2026),list=(S.csv.topAbbYear[yr]||[]).slice(0,12),tot=S.csv.byYearStats[yr]?.dal||0;
+      $('tTop').innerHTML=`<thead><tr><th>Abbonamento</th><th class="tr">N.</th><th class="tr">Ricavi EUR</th><th class="tr">Media</th><th class="tr">Quota</th></tr></thead><tbody>${list.length?list.map(a=>`<tr><td>${esc(a.nome)}</td><td class="tr num">${a.count}</td><td class="tr num">${fE(a.sum)}</td><td class="tr num">${fE2(a.avg)}</td><td class="tr num">${fP(tot?a.sum/tot:0)}</td></tr>`).join(''):`<tr><td colspan="5" class="tc t-mut">Nessun dato per il ${yr}.</td></tr>`}</tbody>`;
     }
     function renderHm(){
-      const src=HMM==='dal'?S.csv.dalByYearMonth:S.csv.compByYearMonth, yrs=S.csv.years.filter(y=>y>=2018&&y<=2027), w=S.model.seasonalityWeights;
+      const src=HMM==='dal'?S.csv.dalByYearMonth:S.csv.compByYearMonth, yrs=S.csv.years.filter(y=>y>=2018&&y<=Math.max(2027,S.meta.targetYear||2027)), w=S.model.seasonalityWeights;
       let mx=1;yrs.forEach(y=>(src[y]||[]).forEach(v=>{if(v>mx)mx=v}));
       $('tHm').innerHTML=`<thead><tr><th>Mese</th>${yrs.map(y=>`<th class="tr">${y}</th>`).join('')}<th class="tr">Totale</th><th class="tr">Stag. %</th></tr></thead><tbody>${MESI.map((m,i)=>{let s=0;return`<tr><td><strong>${m}</strong></td>${yrs.map(y=>{const v=src[y]?.[i]||0;s+=v;return`<td class="tr num" style="font-weight:600;background:rgba(37,99,235,${v>0?Math.min(.55,v/mx*.55+.04).toFixed(2):0})">${v>0?fE(v):'—'}</td>`}).join('')}<td class="tr num"><strong>${fE(s)}</strong></td><td class="tr num">${fP(w[i],2)}</td></tr>`}).join('')}</tbody>`;
     }
 
-    /* TAB 3 */
+    /* ============================================================================
+     * TAB 3: COMMERCIALE (BANDE MENSILI PER CATEGORIA + SERIE STORICA ABBONAMENTI)
+     * ============================================================================ */
+    function getCommSrc(metric){
+      const cm=S?.csv?.comm;
+      if(!cm)return {};
+      if(metric==='comp')return cm.catCompYM||{};
+      if(metric==='cnt')return cm.catCntYM||{};
+      if(metric==='pos')return cm.catPosCntYM||{};
+      return cm.catDalYM||{};
+    }
+    const isCommEuro=m=>m==='dal'||m==='comp';
+    const fmtComm=(v,m,dec=false)=>isCommEuro(m)?(dec?fE2(v):fE(v)):fN(v);
+    const fmtAbb=(v,m,dec=false)=>m==='sum'?(dec?fE2(v):fE(v)):fN(v);
+    const commMetricLbl=m=>({dal:'Ricavi DAL (€)',comp:'Competenza Pro-Rata (€)',cnt:'Contratti Totali (#)',pos:'Contratti Paganti >€0 (#)'}[m]||m);
+    const abbMetricLbl=m=>({sum:'Ricavi DAL (€)',cnt:'N. Venduti (incl. €0)',pos:'N. Paganti (>€0)'}[m]||m);
+
+    function getCommAvailableYears(){
+      const cm=S?.csv?.comm;
+      if(!cm)return [];
+      const yrs=new Set();
+      [cm.catDalYM,cm.catCompYM,cm.catCntYM,cm.catPosCntYM].forEach(map=>{
+        Object.values(map||{}).forEach(byY=>{
+          Object.entries(byY||{}).forEach(([yk,arr])=>{
+            if(Array.isArray(arr)&&arr.some(v=>(+v||0)!==0))yrs.add(+yk);
+          });
+        });
+      });
+      return [...yrs].filter(y=>y>1900&&y<=2030).sort((a,b)=>a-b);
+    }
+
+    function getAbbAllYears(){
+      const cm=S?.csv?.comm;
+      if(!cm)return [];
+      const yrs=new Set();
+      (cm.abbHist||[]).forEach(a=>{
+        Object.keys(a.byYr||{}).forEach(yk=>{
+          const arr=a.byYr[yk];
+          if(Array.isArray(arr)&&((+arr[0]||0)!==0||(+arr[1]||0)!==0))yrs.add(+yk);
+        });
+      });
+      return [...yrs].filter(y=>y>1900&&y<=2030).sort((a,b)=>a-b);
+    }
+
+    function getAbbVal(a,yr,metric){
+      const arr=a?.byYr?.[String(yr)];
+      if(!arr)return 0;
+      if(metric==='cnt')return +arr[0]||0;
+      if(metric==='pos')return +arr[2]||0;
+      return +arr[1]||0;
+    }
+
+    function initCommState(){
+      const cats=getCats();
+      COMM.visCats={};
+      cats.forEach(c=>COMM.visCats[c]=true);
+      const avail=getCommAvailableYears();
+      const bYr=S?.meta?.baseYear||2026;
+      const upToBase=avail.filter(y=>y<=bYr);
+      COMM.selYrs=upToBase.length?upToBase.slice(-5):avail.slice(-5);
+      if(!COMM.selYrs.length&&avail.length)COMM.selYrs=avail.slice();
+
+      const catSel=$('ahCat');
+      if(catSel){
+        const prev=catSel.value;
+        catSel.innerHTML='<option value="ALL">Tutte le categorie</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        if([...catSel.options].some(o=>o.value===prev))catSel.value=prev;
+      }
+      const barYr=$('ahBarYr');
+      if(barYr){
+        const prev=barYr.value;
+        const histYrs=getAbbAllYears().slice().sort((a,b)=>b-a);
+        barYr.innerHTML='<option value="ALL">Tutta la serie storica (cumulato)</option>'+histYrs.map(y=>`<option value="${y}">Solo anno ${y}</option>`).join('');
+        if([...barYr.options].some(o=>o.value===prev))barYr.value=prev;
+        else barYr.value='ALL';
+      }
+      COMM.inited=true;
+    }
+
+    function setCommMetric(m){
+      COMM.metric=m;
+      [['cmMDal','dal'],['cmMComp','comp'],['cmMCnt','cnt'],['cmMPos','pos']].forEach(([id,k])=>$(id).classList.toggle('active',m===k));
+      renderCommBandSection();
+      renderCommKpis();
+      renderCommTicket();
+    }
+    function setCommBandMode(mode){
+      COMM.bandMode=mode;
+      $('cmVShare').classList.toggle('active',mode==='share');
+      $('cmVAbs').classList.toggle('active',mode==='abs');
+      renderCommBandSection();
+    }
+    function toggleCommYr(y){
+      const i=COMM.selYrs.indexOf(y);
+      if(i!==-1){
+        if(COMM.selYrs.length===1)return toast('Tieni selezionato almeno un anno.','');
+        COMM.selYrs.splice(i,1);
+      }else{
+        COMM.selYrs.push(y);
+        COMM.selYrs.sort((a,b)=>a-b);
+      }
+      renderCommBandSection();
+      renderCommKpis();
+      renderCommTicket();
+      if($('ahScope').value==='sel')renderCommAbbAll();
+    }
+    function setCommYrPreset(preset){
+      const avail=getCommAvailableYears();
+      if(!avail.length)return;
+      const bYr=S?.meta?.baseYear||2026;
+      const upToBase=avail.filter(y=>y<=bYr);
+      if(preset==='all')COMM.selYrs=avail.slice();
+      else if(preset==='last3')COMM.selYrs=(upToBase.length?upToBase:avail).slice(-3);
+      else if(preset==='base5')COMM.selYrs=(upToBase.length?upToBase:avail).slice(-5);
+      renderCommBandSection();
+      renderCommKpis();
+      renderCommTicket();
+      if($('ahScope').value==='sel')renderCommAbbAll();
+    }
+    function toggleCommCat(idx){
+      const cats=getCats(), c=cats[idx];
+      if(!c)return;
+      const visList=cats.filter(k=>COMM.visCats[k]!==false);
+      if(COMM.visCats[c]!==false && visList.length===1)return toast('Mantieni almeno una categoria visibile.','');
+      COMM.visCats[c]=COMM.visCats[c]===false;
+      renderCommBandSection();
+      renderCommKpis();
+      renderCommTicket();
+    }
+    function setAbbMetric(m){
+      COMM.abbMetric=m;
+      [['ahMSum','sum'],['ahMCnt','cnt'],['ahMPos','pos']].forEach(([id,k])=>$(id).classList.toggle('active',m===k));
+      renderCommAbbAll();
+    }
+    function setAbbChartType(t){
+      COMM.abbChart=t;
+      [['ahTLine','line'],['ahTBar','bar'],['ahTArea','area']].forEach(([id,k])=>$(id).classList.toggle('active',t===k));
+      renderCommAbbHist();
+    }
+    function setTicketMode(m){
+      COMM.tkMode=m;
+      $('tkMYr').classList.toggle('active',m==='yr');
+      $('tkMMo').classList.toggle('active',m==='mo');
+      renderCommTicket();
+    }
+    function togglePinAbb(idx){
+      const p=COMM.pinned.indexOf(idx);
+      if(p!==-1)COMM.pinned.splice(p,1);
+      else{
+        if(COMM.pinned.length>=12)return toast('Massimo 12 abbonamenti nel confronto simultaneo.','');
+        COMM.pinned.push(idx);
+      }
+      renderCommAbbHist();
+      renderCommAbbTable();
+    }
+    function clearPins(){
+      COMM.pinned=[];
+      renderCommAbbHist();
+      renderCommAbbTable();
+    }
+
+    function renderComm(){
+      if(!S?.csv?.comm){
+        $('commWarn').innerHTML='<div class="alert a-err"><strong>⚠ Payload <code>csv.comm</code> non disponibile:</strong> assicurati che il backend Google Apps Script sia aggiornato alla v4 e svuota la cache dal menu <strong>Dashboard Palestra → Svuota cache dashboard</strong>.</div>';
+        $('kpiComm').innerHTML='';
+        return;
+      }
+      $('commWarn').innerHTML='';
+      if(!COMM.inited)initCommState();
+      renderCommKpis();
+      renderCommBandSection();
+      renderCommAbbAll();
+      renderCommTicket();
+    }
+
+    function renderCommKpis(){
+      const cm=S.csv.comm, cats=getCats(), yrs=COMM.selYrs, m=COMM.metric, src=getCommSrc(m);
+      const catTot={};
+      let grand=0;
+      cats.forEach(c=>{
+        let s=0;
+        yrs.forEach(y=>{
+          const arr=src[c]?.[String(y)];
+          if(arr)for(let i=0;i<12;i++)s+=(+arr[i]||0);
+        });
+        catTot[c]=s; grand+=s;
+      });
+      const ranked=cats.map(c=>({c,v:catTot[c]})).sort((a,b)=>b.v-a.v);
+      const leader=ranked[0]||{c:'—',v:0};
+      const monoV=catTot['Monocorso']||0, omniaV=catTot['Omnia']||0, packV=catTot['Pacchetti Ingressi']||0;
+      const topAbb=(cm.abbHist||[]).slice().sort((a,b)=>b.totSum-a.totSum)[0];
+      const yLbl=yrs.length===1?String(yrs[0]):`${yrs[0]}–${yrs.at(-1)}`;
+      const mShort=isCommEuro(m)?(m==='comp'?'Comp.':'DAL'):(m==='pos'?'Paganti':'Contratti');
+      $('kpiComm').innerHTML=kpiHtml([
+        [`Totale ${mShort} (${yLbl})`,fmtComm(grand,m),`${yrs.length} ann${yrs.length===1?'o':'i'} selezionat${yrs.length===1?'o':'i'} • 4 categorie`],
+        ['Categoria Leader',esc(leader.c),`${catBadge(leader.c)} ${grand?fP(leader.v/grand):'0,0%'}`],
+        ['Core Ricorrente (Mono / Omnia)',grand?`${fP(monoV/grand)} / ${fP(omniaV/grand)}`:'—',`Pacchetti Ingressi: <strong>${grand?fP(packV/grand):'0,0%'}</strong>`],
+        ['Top Abbonamento (Storico)',topAbb?esc(topAbb.nome.length>28?topAbb.nome.slice(0,26)+'…':topAbb.nome):'—',topAbb?`${fE(topAbb.totSum)} • ${fN(topAbb.totPosCnt)} pag.`:'Nessun dato'],
+        ['Copertura Catalogo',`${fN((cm.abbHist||[]).length)} / ${fN(cm.abbTotalUnique||0)}`,(cm.abbTotalUnique||0)>(cm.abbHist||[]).length?'Top fatturato + top volumi (limite 200)':'Tutti i nomi unici caricati']
+      ]);
+    }
+
+    function renderCommBandSection(){
+      const cats=getCats(), avail=getCommAvailableYears();
+      const yrs=COMM.selYrs.filter(y=>avail.includes(y));
+      if(!yrs.length&&avail.length){COMM.selYrs=avail.slice(-1);yrs.push(...COMM.selYrs);}
+      $('commYrChips').innerHTML=avail.map(y=>`<button class="chip ${yrs.includes(y)?'on':''}" onclick="toggleCommYr(${y})">${y}</button>`).join('');
+      $('commCatChips').innerHTML=cats.map((c,idx)=>{
+        const st=catCol(c), on=COMM.visCats[c]!==false;
+        return `<button class="cat-chip ${on?'on':''}" style="${on?'border-color:'+st.hex:''}" onclick="toggleCommCat(${idx})"><span class="dot" style="background:${st.hex}"></span>${esc(c)}</button>`;
+      }).join('');
+
+      const visCats=cats.filter(c=>COMM.visCats[c]!==false);
+      const m=COMM.metric, mode=COMM.bandMode, src=getCommSrc(m), euro=isCommEuro(m);
+      const labels=[], yearMarks=[], rawByCat={}, totPerIdx=[], totPosPerIdx=[];
+      visCats.forEach(c=>rawByCat[c]=[]);
+      yrs.forEach(y=>{
+        const startIdx=labels.length;
+        for(let mo=0;mo<12;mo++){
+          labels.push(yrs.length===1?MESI[mo]:`${MBR[mo]} ${String(y).slice(2)}`);
+          let sumSigned=0, sumPos=0;
+          visCats.forEach(c=>{
+            const v=+(src[c]?.[String(y)]?.[mo]||0);
+            rawByCat[c].push(v);
+            sumSigned+=v;
+            if(v>0)sumPos+=v;
+          });
+          totPerIdx.push(sumSigned);
+          totPosPerIdx.push(sumPos);
+        }
+        yearMarks.push({year:y,startIdx,endIdx:labels.length-1});
+      });
+
+      const emptyCount=totPosPerIdx.filter(v=>v<=0).length;
+      $('commBandSub').textContent=`${commMetricLbl(m)} • ${mode==='share'?'Quote % normalizzate al 100% tra le categorie attive':'Valori assoluti impilati'} • ${yrs.length===1?yrs[0]:`${yrs[0]}–${yrs.at(-1)}`} (${labels.length} mesi${emptyCount?`, ${emptyCount} senza dati`:''})`;
+
+      const shareMatrix={};
+      visCats.forEach(c=>{
+        shareMatrix[c]=rawByCat[c].map((v,i)=>{
+          const tp=totPosPerIdx[i];
+          return tp>0?(Math.max(0,v)/tp)*100:null;
+        });
+      });
+      const datasets=visCats.map((c,ci)=>{
+        const st=catCol(c);
+        const data=mode==='share'?shareMatrix[c]:rawByCat[c].map((v,i)=>totPosPerIdx[i]>0?Math.max(0,v):0);
+        return{
+          label:c,
+          data,
+          borderColor:st.hex,
+          backgroundColor:st.fill,
+          borderWidth:1.6,
+          fill:ci===0?'origin':'-1',
+          tension:0.25,
+          pointRadius:0,
+          pointHoverRadius:4.5,
+          pointHoverBackgroundColor:st.hex,
+          pointHoverBorderColor:'#fff',
+          pointHoverBorderWidth:2,
+          spanGaps:false
+        };
+      });
+
+      const totalMonths=labels.length;
+      const tickStep=totalMonths<=24?1:totalMonths<=48?2:totalMonths<=72?3:6;
+      const prevActiveShare=(c,idx)=>{
+        for(let j=idx-1;j>=0;j--){
+          if(shareMatrix[c][j]!==null)return shareMatrix[c][j];
+        }
+        return null;
+      };
+
+      mkCh('commBand','cCommBand',{
+        type:'line',
+        data:{labels,datasets},
+        plugins:[bandOverlayPlugin],
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          layout:{padding:{top:24,right:8}},
+          interaction:{mode:'index',intersect:false},
+          plugins:{
+            bandOverlay:{marks:yearMarks},
+            legend:{display:false},
+            tooltip:{
+              itemSort:(a,b)=>b.datasetIndex-a.datasetIndex,
+              backgroundColor:'rgba(15,23,42,0.94)',
+              padding:12,
+              titleFont:{size:12.5,weight:'700'},
+              bodyFont:{size:12},
+              callbacks:{
+                title:items=>{
+                  if(!items.length)return '';
+                  const i=items[0].dataIndex;
+                  const y=yrs[Math.floor(i/12)], mo=i%12;
+                  return `${MESI[mo]} ${y}`;
+                },
+                label:ctx=>{
+                  const i=ctx.dataIndex, c=ctx.dataset.label;
+                  const raw=rawByCat[c][i];
+                  const sh=shareMatrix[c][i];
+                  if(sh===null)return `${c}: nessun dato`;
+                  const prev=prevActiveShare(c,i);
+                  const dTxt=prev!==null?` (${fPP(sh-prev)} vs prec.)`:'';
+                  return `${c}: ${fPct100(sh)} • ${fmtComm(raw,m,true)}${dTxt}`;
+                },
+                footer:items=>{
+                  if(!items.length)return '';
+                  const i=items[0].dataIndex;
+                  return `Totale mese (${visCats.length} cat.): ${fmtComm(totPerIdx[i],m,true)}`;
+                }
+              }
+            }
+          },
+          scales:{
+            x:{
+              grid:{display:false},
+              ticks:{
+                autoSkip:false,
+                maxRotation:0,
+                color:'#475569',
+                font:{size:10.5,weight:'600'},
+                callback:function(val,idx){
+                  const mo=idx%12;
+                  if(mo%tickStep!==0)return '';
+                  return MBR[mo];
+                }
+              }
+            },
+            y:{
+              stacked:true,
+              min:0,
+              ...(mode==='share'?{max:100}:{}),
+              grid:{color:'rgba(148,163,184,0.22)'},
+              ticks:{
+                color:'#475569',
+                font:{size:11},
+                ...(mode==='share'?{stepSize:25,callback:v=>v+'%'}:{callback:v=>euro?fE(v):fN(v)})
+              }
+            }
+          }
+        }
+      });
+
+      const yrRows=yrs.map(y=>{
+        const obj={y,tot:0,byC:{}};
+        visCats.forEach(c=>{
+          const arr=src[c]?.[String(y)]||[];
+          const s=arr.reduce((a,b)=>a+(+b||0),0);
+          obj.byC[c]=s; obj.tot+=s;
+        });
+        return obj;
+      });
+      const nonEmpty=yrRows.filter(r=>r.tot>0);
+      const firstR=nonEmpty[0], lastR=nonEmpty.at(-1);
+      const showDelta=nonEmpty.length>=2;
+      const grandAll=yrRows.reduce((a,r)=>a+r.tot,0);
+      $('tCommMix').innerHTML=`<thead><tr><th>Anno</th>${visCats.map(c=>`<th class="tr"><span class="swatch" style="background:${catCol(c).hex}"></span>${esc(c)}</th>`).join('')}<th class="tr">Totale</th></tr></thead><tbody>`+
+        yrRows.map(r=>`<tr><td><strong>${r.y}</strong></td>${visCats.map(c=>{const v=r.byC[c],p=r.tot>0?v/r.tot*100:null;return`<td class="tr num">${p!==null?`<strong>${fPct100(p)}</strong> <span class="t-mut" style="font-size:11px">(${fmtComm(v,m)})</span>`:'<span class="t-mut">—</span>'}</td>`}).join('')}<td class="tr num"><strong>${fmtComm(r.tot,m)}</strong></td></tr>`).join('')+
+        `<tr class="tot"><td>Media / Tot. Periodo</td>${visCats.map(c=>{const s=yrRows.reduce((a,r)=>a+r.byC[c],0),p=grandAll>0?s/grandAll*100:0;return`<td class="tr num">${fPct100(p)} <span class="t-mut" style="font-size:11px;font-weight:500">(${fmtComm(s,m)})</span></td>`}).join('')}<td class="tr num">${fmtComm(grandAll,m)}</td></tr>`+
+        (showDelta?`<tr style="background:#f8fafc"><td><strong>Variazione Quota (${firstR.y} → ${lastR.y})</strong></td>${visCats.map(c=>{const p0=firstR.byC[c]/firstR.tot*100,p1=lastR.byC[c]/lastR.tot*100,d=p1-p0;return`<td class="tr num ${d>0.05?'t-ok':d<-0.05?'t-err':'t-mut'}"><strong>${fPP(d)}</strong></td>`}).join('')}<td class="tr num t-mut">—</td></tr>`:'')+
+        `</tbody>`;
+
+      $('tCommBandM').innerHTML=`<thead><tr><th>Mese</th>${visCats.map(c=>`<th class="tr"><span class="swatch" style="background:${catCol(c).hex}"></span>${esc(c)}</th>`).join('')}<th class="tr">Totale</th></tr></thead><tbody>`+
+        labels.map((_,i)=>{
+          const y=yrs[Math.floor(i/12)], mo=i%12, tot=totPerIdx[i], tp=totPosPerIdx[i];
+          return `<tr><td class="num"><strong>${MBR[mo]} ${y}</strong></td>${visCats.map(c=>{const v=rawByCat[c][i],p=tp>0?(Math.max(0,v)/tp)*100:null;return`<td class="tr num">${p!==null?`${fPct100(p)} <span class="t-mut" style="font-size:11px">(${fmtComm(v,m)})</span>`:'—'}</td>`}).join('')}<td class="tr num"><strong>${fmtComm(tot,m)}</strong></td></tr>`;
+        }).join('')+`</tbody>`;
+    }
+
+    function getAbbActiveYears(){
+      const allY=getAbbAllYears();
+      if($('ahScope').value==='sel'){
+        const s=allY.filter(y=>COMM.selYrs.includes(y));
+        return s.length?s:allY;
+      }
+      return allY;
+    }
+
+    function renderCommAbbAll(){
+      renderCommAbbHist();
+      renderCommTopBar();
+      renderCommAbbTable();
+    }
+
+    function renderCommAbbHist(){
+      const cm=S?.csv?.comm;
+      if(!cm)return;
+      const list=cm.abbHist||[];
+      const metric=COMM.abbMetric, catF=$('ahCat').value, topN=+$('ahTopN').value||8, cType=COMM.abbChart;
+      const yrs=getAbbActiveYears();
+      let picked=[];
+      if(COMM.pinned.length){
+        picked=COMM.pinned.map(i=>list[i]).filter(Boolean);
+        $('ahPinBar').style.display='flex';
+        $('ahPinBar').innerHTML=`<span class="badge b-pri">Confronto personalizzato: ${picked.length} abbonament${picked.length===1?'o':'i'}</span>`+
+          picked.map((a,k)=>`<span class="chip on" style="background:${HIST_PAL[k%HIST_PAL.length]};border-color:${HIST_PAL[k%HIST_PAL.length]}" onclick="togglePinAbb(${list.indexOf(a)})">${esc(a.nome.length>26?a.nome.slice(0,24)+'…':a.nome)} &times;</span>`).join('')+
+          `<button class="btn btn-gh btn-sm" onclick="clearPins()">Reset ai Top ${topN}</button>`;
+        $('commHistSub').textContent=`Confronto diretto selezionato • ${abbMetricLbl(metric)} • Anni ${yrs[0]||''}–${yrs.at(-1)||''}`;
+      }else{
+        $('ahPinBar').style.display='none';
+        picked=list.filter(a=>catF==='ALL'||a.cat===catF)
+          .map(a=>({a,score:yrs.reduce((s,y)=>s+getAbbVal(a,y,metric),0)}))
+          .filter(x=>x.score>0)
+          .sort((x,y)=>y.score-x.score)
+          .slice(0,topN)
+          .map(x=>x.a);
+        $('commHistSub').textContent=`Top ${picked.length} abbonamenti (${catF==='ALL'?'tutte le categorie':catF}) • ${abbMetricLbl(metric)} • Serie ${yrs[0]||''}–${yrs.at(-1)||''}`;
+      }
+
+      const isArea=cType==='area', isBar=cType==='bar';
+      const datasets=picked.map((a,idx)=>{
+        const col=HIST_PAL[idx%HIST_PAL.length];
+        const data=yrs.map(y=>getAbbVal(a,y,metric));
+        if(isBar)return{label:a.nome,data,backgroundColor:col+'cc',borderColor:col,borderWidth:1,borderRadius:3};
+        if(isArea)return{label:a.nome,data,borderColor:col,backgroundColor:col+'b8',borderWidth:1.6,fill:idx===0?'origin':'-1',tension:.25,pointRadius:2,pointHoverRadius:4.5};
+        return{label:a.nome,data,borderColor:col,backgroundColor:col,borderWidth:2.3,tension:.25,pointRadius:3,pointHoverRadius:5.5,fill:false};
+      });
+      const euro=metric==='sum';
+      mkCh('commHist','cCommAbbHist',{
+        type:isBar?'bar':'line',
+        data:{labels:yrs.map(String),datasets},
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          interaction:{mode:'index',intersect:false},
+          plugins:{
+            legend:{position:'bottom',labels:{boxWidth:12,padding:10,font:{size:11}}},
+            tooltip:{
+              backgroundColor:'rgba(15,23,42,0.94)',
+              padding:10,
+              itemSort:(a,b)=>(b.parsed.y??0)-(a.parsed.y??0),
+              callbacks:{
+                label:ctx=>{
+                  const a=picked[ctx.datasetIndex], y=yrs[ctx.dataIndex];
+                  const valSum=getAbbVal(a,y,'sum'), nTot=getAbbVal(a,y,'cnt'), nPos=getAbbVal(a,y,'pos');
+                  return `${a.nome}: ${euro?`${fE2(valSum)} (${nTot} vend. / ${nPos} pag.)`:`${fN(ctx.parsed.y)} • ${fE(valSum)}`}`;
+                }
+              }
+            }
+          },
+          scales:{
+            x:{grid:{display:false}},
+            y:{
+              stacked:isArea,
+              beginAtZero:true,
+              ticks:{callback:v=>euro?fE(v):fN(v)}
+            }
+          }
+        }
+      });
+    }
+
+    function renderCommTopBar(){
+      const cm=S?.csv?.comm;
+      if(!cm)return;
+      const list=cm.abbHist||[], metric=COMM.abbMetric, catF=$('ahCat').value, barYr=$('ahBarYr').value||'ALL';
+      const allY=getAbbAllYears();
+      const yrs=barYr==='ALL'?allY:[+barYr];
+      const ranked=list.filter(a=>catF==='ALL'||a.cat===catF)
+        .map(a=>{
+          const v=yrs.reduce((s,y)=>s+getAbbVal(a,y,metric),0);
+          const sEur=yrs.reduce((s,y)=>s+getAbbVal(a,y,'sum'),0);
+          const nPos=yrs.reduce((s,y)=>s+getAbbVal(a,y,'pos'),0);
+          return{a,v,sEur,nPos};
+        })
+        .filter(x=>x.v>0)
+        .sort((x,y)=>y.v-x.v)
+        .slice(0,12);
+      const euro=metric==='sum';
+      mkCh('commTopBar','cCommTopBar',{
+        type:'bar',
+        data:{
+          labels:ranked.map(x=>x.a.nome.length>30?x.a.nome.slice(0,28)+'…':x.a.nome),
+          datasets:[{
+            label:abbMetricLbl(metric),
+            data:ranked.map(x=>x.v),
+            backgroundColor:ranked.map(x=>catCol(x.a.cat).fill),
+            borderColor:ranked.map(x=>catCol(x.a.cat).hex),
+            borderWidth:1,
+            borderRadius:4
+          }]
+        },
+        options:{
+          indexAxis:'y',
+          responsive:true,
+          maintainAspectRatio:false,
+          plugins:{
+            legend:{display:false},
+            tooltip:{
+              backgroundColor:'rgba(15,23,42,0.94)',
+              callbacks:{
+                title:items=>items.length?ranked[items[0].dataIndex].a.nome:'',
+                label:ctx=>{
+                  const x=ranked[ctx.dataIndex];
+                  return `${x.a.cat} • ${fmtAbb(x.v,metric,true)} (Tot €: ${fE(x.sEur)}, Pag.: ${fN(x.nPos)})`;
+                }
+              }
+            }
+          },
+          scales:{
+            x:{beginAtZero:true,ticks:{callback:v=>euro?fE(v):fN(v)}},
+            y:{grid:{display:false},ticks:{font:{size:11}}}
+          }
+        }
+      });
+    }
+
+    function renderCommTicket(){
+      const cm=S?.csv?.comm;
+      if(!cm)return;
+      const cats=getCats().filter(c=>COMM.visCats[c]!==false);
+      const dalMap=cm.catDalYM||{}, posMap=cm.catPosCntYM||{};
+      const yrs=COMM.tkMode==='yr'?getCommAvailableYears():COMM.selYrs;
+      const labels=[];
+      const datasets=cats.map(c=>{
+        const st=catCol(c);
+        return{label:c,data:[],borderColor:st.hex,backgroundColor:st.hex,borderWidth:2.3,tension:.25,pointRadius:COMM.tkMode==='yr'?3.5:1.5,pointHoverRadius:5,spanGaps:true,fill:false};
+      });
+      if(COMM.tkMode==='yr'){
+        yrs.forEach(y=>{
+          labels.push(String(y));
+          cats.forEach((c,ci)=>{
+            let sVal=0,sCnt=0;
+            for(let mo=0;mo<12;mo++){
+              sVal+=(+(dalMap[c]?.[String(y)]?.[mo]||0));
+              sCnt+=(+(posMap[c]?.[String(y)]?.[mo]||0));
+            }
+            datasets[ci].data.push(sCnt>0?Math.round(sVal/sCnt*100)/100:null);
+          });
+        });
+      }else{
+        yrs.forEach(y=>{
+          for(let mo=0;mo<12;mo++){
+            labels.push(yrs.length===1?MBR[mo]:`${MBR[mo]} ${String(y).slice(2)}`);
+            cats.forEach((c,ci)=>{
+              const sVal=+(dalMap[c]?.[String(y)]?.[mo]||0);
+              const sCnt=+(posMap[c]?.[String(y)]?.[mo]||0);
+              datasets[ci].data.push(sCnt>0?Math.round(sVal/sCnt*100)/100:null);
+            });
+          }
+        });
+      }
+      mkCh('commTk','cCommTicket',{
+        type:'line',
+        data:{labels,datasets},
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          interaction:{mode:'index',intersect:false},
+          plugins:{
+            legend:{position:'bottom',labels:{boxWidth:12,padding:10,font:{size:11}}},
+            tooltip:{
+              backgroundColor:'rgba(15,23,42,0.94)',
+              callbacks:{label:ctx=>ctx.parsed.y!==null?`${ctx.dataset.label}: ${fE2(ctx.parsed.y)}`:`${ctx.dataset.label}: —`}
+            }
+          },
+          scales:{
+            x:{grid:{display:false},ticks:{maxTicksLimit:16,font:{size:10.5}}},
+            y:{beginAtZero:true,ticks:{callback:v=>fE(v)}}
+          }
+        }
+      });
+    }
+
+    function computeFilteredAbbRows(){
+      const cm=S?.csv?.comm;
+      if(!cm)return {rows:[],yrs:[],yPrev:null,yLast:null};
+      const list=cm.abbHist||[];
+      const q=$('ahQ').value.toLowerCase().trim();
+      const catF=$('ahCat').value;
+      const metric=COMM.abbMetric;
+      const sortBy=$('ahSort').value;
+      const yrs=getAbbActiveYears();
+      const bYr=S.meta.baseYear||2026;
+      const cmpYrs=yrs.filter(y=>y<=bYr);
+      const yLast=cmpYrs.length?cmpYrs.at(-1):(yrs.at(-1)||null);
+      const yPrev=cmpYrs.length>=2?cmpYrs.at(-2):(yrs.length>=2?yrs.at(-2):null);
+
+      let rows=list.map((a,idx)=>{
+        if(catF!=='ALL'&&a.cat!==catF)return null;
+        if(q&&!a.nome.toLowerCase().includes(q))return null;
+        const perYr=yrs.map(y=>getAbbVal(a,y,metric));
+        const total=perYr.reduce((s,v)=>s+v,0);
+        const totSum=yrs.reduce((s,y)=>s+getAbbVal(a,y,'sum'),0);
+        const totCnt=yrs.reduce((s,y)=>s+getAbbVal(a,y,'cnt'),0);
+        const totPos=yrs.reduce((s,y)=>s+getAbbVal(a,y,'pos'),0);
+        if(total<=0 && totCnt<=0 && totSum<=0)return null;
+        const avg=totPos>0?totSum/totPos:0;
+        const vL=yLast?getAbbVal(a,yLast,metric):0;
+        const vP=yPrev?getAbbVal(a,yPrev,metric):0;
+        const yoy=vP>0?(vL/vP-1):(vL>0?null:NaN);
+        return{a,idx,perYr,total,totSum,totCnt,totPos,avg,yoy,vL,vP};
+      }).filter(Boolean);
+
+      rows.sort((x,y)=>{
+        if(sortBy==='name')return x.a.nome.localeCompare(y.a.nome,'it');
+        if(sortBy==='sum')return y.totSum-x.totSum;
+        if(sortBy==='cnt')return y.totCnt-x.totCnt;
+        if(sortBy==='pos')return y.totPos-x.totPos;
+        if(sortBy==='avg')return y.avg-x.avg;
+        if(sortBy==='yoy'){
+          const aY=isNaN(x.yoy)?-999:(x.yoy===null?999:x.yoy);
+          const bY=isNaN(y.yoy)?-999:(y.yoy===null?999:y.yoy);
+          return bY-aY;
+        }
+        return y.total-x.total;
+      });
+      return {rows,yrs,yPrev,yLast};
+    }
+
+    function renderCommAbbTable(){
+      const {rows,yrs,yPrev,yLast}=computeFilteredAbbRows();
+      const metric=COMM.abbMetric;
+      const limit=COMM.showAll?rows.length:Math.min(50,rows.length);
+      const shown=rows.slice(0,limit);
+      let maxCell=1;
+      rows.forEach(r=>r.perYr.forEach(v=>{if(v>maxCell)maxCell=v}));
+      const colTotals=yrs.map((_,yi)=>rows.reduce((s,r)=>s+r.perYr[yi],0));
+      const grandTotal=rows.reduce((s,r)=>s+r.total,0);
+      const totSumAll=rows.reduce((s,r)=>s+r.totSum,0);
+      const totPosAll=rows.reduce((s,r)=>s+r.totPos,0);
+      const yoyLbl=yPrev&&yLast?`Var. ${String(yPrev).slice(2)}→${String(yLast).slice(2)}`:'YoY';
+
+      $('ahCountInfo').textContent=`${rows.length} abbonament${rows.length===1?'o':'i'} filtrat${rows.length===1?'o':'i'} • Metrica: ${abbMetricLbl(metric)}`;
+      $('tCommAbb').innerHTML=`<thead><tr><th class="tc sticky-col pin-col" title="Confronta nel grafico trend">✓</th><th class="sticky-col" style="left:42px">Abbonamento</th><th>Categoria</th>${yrs.map(y=>`<th class="tr">${y}</th>`).join('')}<th class="tr">Totale</th><th class="tr" title="Ricavi totali divisi per numero di contratti con valore > €0">Ticket (€/pag.)</th><th class="tr">${yoyLbl}</th></tr></thead><tbody>`+
+        (shown.length?shown.map(r=>{
+          const isPin=COMM.pinned.includes(r.idx);
+          const yoyHtml=isNaN(r.yoy)?'<span class="t-mut">—</span>':(r.yoy===null?'<span class="badge b-pri">Nuovo</span>':`<span class="${r.yoy>=0?'t-ok':'t-err'}">${r.yoy>=0?'+':''}${fP(r.yoy)}</span>`);
+          return `<tr style="${isPin?'background:#eff6ff':''}"><td class="tc sticky-col pin-col"><input type="checkbox" class="pin-chk" ${isPin?'checked':''} onchange="togglePinAbb(${r.idx})" title="Aggiungi/rimuovi dal grafico trend"></td><td class="sticky-col abb-name" style="left:42px"><strong>${esc(r.a.nome)}</strong></td><td>${catBadge(r.a.cat)}</td>${r.perYr.map(v=>`<td class="tr num" style="${v>0?`background:rgba(37,99,235,${Math.min(0.24,v/maxCell*0.20+0.03).toFixed(3)})`:'color:#94a3b8'}">${v>0?fmtAbb(v,metric):'—'}</td>`).join('')}<td class="tr num"><strong>${fmtAbb(r.total,metric)}</strong></td><td class="tr num">${r.avg>0?fE2(r.avg):'—'}</td><td class="tr num">${yoyHtml}</td></tr>`;
+        }).join('')+
+        `<tr class="tot"><td class="sticky-col pin-col"></td><td class="sticky-col" style="left:42px">Totale Filtrato (${rows.length})</td><td></td>${colTotals.map(v=>`<td class="tr num">${fmtAbb(v,metric)}</td>`).join('')}<td class="tr num">${fmtAbb(grandTotal,metric)}</td><td class="tr num">${totPosAll>0?fE2(totSumAll/totPosAll):'—'}</td><td></td></tr>`
+        :`<tr><td colspan="${yrs.length+6}" class="tc t-mut" style="padding:24px">Nessun abbonamento trovato con i filtri attuali.</td></tr>`)+
+        `</tbody>`;
+
+      $('ahMoreWrap').innerHTML=rows.length>50
+        ?(COMM.showAll
+          ?`<button class="btn btn-gh btn-sm" onclick="COMM.showAll=false;renderCommAbbTable()">Mostra solo primi 50</button>`
+          :`<button class="btn btn-gh btn-sm" onclick="COMM.showAll=true;renderCommAbbTable()">Mostra tutti i ${rows.length} abbonamenti</button>`)
+        :'';
+
+      const cm=S.csv.comm;
+      $('commFoot').innerHTML=`Catalogo analizzato: <strong>${(cm.abbHist||[]).length}</strong> nomi in serie storica su <strong>${cm.abbTotalUnique||0}</strong> nomi unici presenti nel foglio <em>Import CSV</em>. `+
+        `La classificazione segue le 4 regole ufficiali di <code>Code.gs</code> (1. Esclusioni PT/Drop-in/Voucher/Prova → Altro · 2. Pacchetti 10/20 ingressi → Pacchetti Ingressi · 3. Omnia → Omnia · 4. Altri ingressi → Altro · 5. Monocorso). `+
+        `Per controllare eventuali nomi finiti in <em>Altro</em> usa il menu Google Sheets: <strong>📊 Dashboard Palestra → Verifica classificazione 4 categorie (log)</strong>.`;
+    }
+
+    function exportCommCsv(){
+      const {rows,yrs}=computeFilteredAbbRows();
+      if(!rows.length)return toast('Nessun dato da esportare.','');
+      const m=COMM.abbMetric;
+      const csvEsc=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+      const fmtNum=v=>typeof v==='number'?v.toFixed(m==='sum'?2:0).replace('.',','):'';
+      const header=['Abbonamento','Categoria',...yrs.map(String),'Totale ('+m+')','Ricavi Totali EUR','N. Venduti','N. Paganti','Ticket Medio EUR'];
+      const lines=[header.map(csvEsc).join(';')];
+      rows.forEach(r=>{
+        lines.push([
+          csvEsc(r.a.nome),csvEsc(r.a.cat),
+          ...r.perYr.map(fmtNum),
+          fmtNum(r.total),
+          r.totSum.toFixed(2).replace('.',','),
+          String(r.totCnt),String(r.totPos),
+          r.avg.toFixed(2).replace('.',',')
+        ].join(';'));
+      });
+      const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download=`commerciale_abbonamenti_${m}_${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast('Esportazione CSV completata!','ok');
+    }
+
+    /* ============================================================================
+     * TAB 4: CASSA & MOVIMENTI
+     * ============================================================================ */
     function renderCash(){
-      const yr=+$('cashYr').value||2026, rows=S.model.flowRows.filter(r=>r.anno===yr), thr=S.params.sogliaCassaMinima;
+      const yr=+$('cashYr').value||(S.meta.baseYear||2026), rows=S.model.flowRows.filter(r=>r.anno===yr), thr=S.params.sogliaCassaMinima;
       mkCh('cash','cCash',{type:'bar',data:{labels:MBR,datasets:[
         {label:'Flusso Netto Mensile',data:rows.map(r=>r.flussoNetto),backgroundColor:rows.map(r=>r.flussoNetto>=0?'rgba(5,150,105,.78)':'rgba(220,38,38,.82)'),borderRadius:5,yAxisID:'y'},
         {label:'Cassa Cumulata',data:rows.map(r=>r.cassaCumulata),type:'line',borderColor:'#1d4ed8',backgroundColor:'#1d4ed8',borderWidth:2.5,tension:.25,yAxisID:'y1'},
@@ -560,7 +1535,9 @@
       $('tMov').innerHTML=`<thead><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th>Descrizione</th><th>Controparte</th><th>Progetto</th><th class="tr">Importo</th><th>Stato</th><th class="tr">Azioni</th></tr></thead><tbody>${list.length?list.map(m=>`<tr><td class="num">${esc(m.data)}</td><td><span class="badge ${m.tipo==='Entrata'?'b-ok':'b-err'}">${esc(m.tipo)}</span></td><td>${esc(m.categoria)}</td><td><strong>${esc(m.descrizione||'—')}</strong>${m.note?`<div style="font-size:11px;color:var(--mut)">${esc(m.note)}</div>`:''}</td><td>${esc(m.controparte||'—')}</td><td>${m.idProgetto?`<span class="badge b-pri">#${esc(m.idProgetto)} ${esc(pm[m.idProgetto]||'')}</span>`:'—'}</td><td class="tr num ${m.tipo==='Entrata'?'t-ok':'t-err'}"><strong>${m.tipo==='Entrata'?'+':'-'}${fE2(m.importo)}</strong></td><td><span class="badge ${m.statoPagamento==='Pagato'?'b-gy':'b-warn'}">${esc(m.statoPagamento)}</span></td><td class="tr nw"><button class="btn btn-gh btn-sm" onclick="editMov(${m.id})">Modifica</button> <button class="btn btn-err btn-sm" onclick="delMov(${m.id})">Elimina</button></td></tr>`).join('')+`<tr class="tot"><td colspan="6">Saldo Netto Filtrato (${list.length} movimenti)</td><td class="tr num ${net>=0?'t-ok':'t-err'}">${net>=0?'+':''}${fE2(net)}</td><td colspan="2"></td></tr>`:`<tr><td colspan="9" class="tc t-mut" style="padding:24px">Nessun movimento trovato.</td></tr>`}</tbody>`;
     }
 
-    /* TAB 4 */
+    /* ============================================================================
+     * TAB 5: COSTI RICORRENTI
+     * ============================================================================ */
     function renderRec(){
       const rec=S.recurring, act=rec.filter(r=>r.attivo), tM=S.model.recMonthlyTotals, tA=S.model.recAnnualTotal, pk=Math.max(...tM,0);
       $('kpiRec').innerHTML=kpiHtml([
@@ -573,7 +1550,9 @@
       $('tRec').innerHTML=`<thead><tr><th>Voce / Fornitore</th><th>Categoria</th><th class="tr">Scadenza</th><th>Frequenza</th><th>Stato</th><th class="tr">Equiv./Mese</th><th class="tr">Tot. Annuo</th><th>Mesi Attivi</th><th class="tr">Azioni</th></tr></thead><tbody>${rec.length?rec.map(c=>`<tr><td><strong>${esc(c.voce)}</strong>${c.fornitore?`<div style="font-size:11px;color:var(--mut)">${esc(c.fornitore)}</div>`:''}</td><td>${esc(c.categoria)}</td><td class="tr num">${fE2(c.importo)}</td><td>${esc(c.frequenza)} <span class="t-mut">(da M${c.meseInizio})</span></td><td><span class="badge ${c.attivo?'b-ok':'b-gy'}">${c.attivo?'Attivo':'Sospeso'}</span></td><td class="tr num">${fE2(c.equivMensile)}</td><td class="tr num"><strong>${fE2(c.impattoAnnuo)}</strong></td><td>${c.mesi.map((v,i)=>`<span class="pm ${v>0?'':'pm-off'}" title="${MESI[i]}: ${fE2(v)}">${MBR[i][0]}</span>`).join('')}</td><td class="tr nw"><button class="btn btn-gh btn-sm" onclick="togRec(${c.id})">${c.attivo?'Sospendi':'Attiva'}</button> <button class="btn btn-gh btn-sm" onclick="editRec(${c.id})">Modifica</button> <button class="btn btn-err btn-sm" onclick="delRec(${c.id})">Elimina</button></td></tr>`).join('')+`<tr class="tot"><td colspan="5">Totale Costi Ricorrenti Attivi</td><td class="tr num">${fE2(tA/12)}</td><td class="tr num">${fE2(tA)}</td><td colspan="2"></td></tr>`:`<tr><td colspan="9" class="tc t-mut" style="padding:26px">Nessun costo ricorrente presente.</td></tr>`}</tbody>`;
     }
 
-    /* TAB 5 */
+    /* ============================================================================
+     * TAB 6: PROGETTI
+     * ============================================================================ */
     function renderProj(){
       const ps=S.projects, t=S.projectsTotal, pos=ps.filter(p=>p.saldoReale>0).length, neg=ps.filter(p=>p.saldoReale<0).length;
       $('kpiProj').innerHTML=kpiHtml([
@@ -594,7 +1573,9 @@
       }).join(''):`<div class="card"><div class="tc t-mut" style="padding:28px">Nessun progetto inserito.</div></div>`;
     }
 
-    /* TAB 6 */
+    /* ============================================================================
+     * TAB 7: BUDGET & SIMULATORE
+     * ============================================================================ */
     function resetBud(r=true){
       if(!S)return;
       $('sG').value=(S.params.crescitaBudgetPct*100).toFixed(1);
@@ -606,13 +1587,16 @@
       if(!S)return;
       const g=(+$('sG').value||0)/100, t=(+$('sT').value||0)/100, sc=+$('iSC').value||0, mc=+$('iMC').value||0, M=S.model;
       $('lG').textContent=(g>=0?'+':'')+fP(g);$('lT').textContent=fP(t);$('lSC').textContent=fE(sc);$('lMC').textContent=fE(mc);
-      // Coerenza cassa/tax: usa il delta rispetto alla cassa iniziale e calcola correttamente tasse su margine positivo
-      let cum=M.cassaInizialeTarget+(sc-S.params.cassaIniziale), simTot=M.runRateBaseYear*(1+g);
+      let cum=M.cassaInizialeTarget+(sc-S.params.cassaIniziale), simTot=M.runRateBaseYear*(1+g), ytdMarg=0, ytdTax=0;
       const rows=M.budgetRows.map(r=>{
         const ricBud=simTot*r.quotaPct, gap=ricBud-r.giaContrattualizzatiDal,
           totEnt=ricBud+r.altreEntrateProgetti+(r.altreEntrateManualiNonProj||0),
           totUsc=r.costiRicorrenti+r.speseProgetti+(r.usciteManualiNonProj||0),
-          marg=totEnt-totUsc, tax=marg>0?marg*t:0, net=marg-tax;
+          marg=totEnt-totUsc;
+        ytdMarg+=marg;
+        const tax=(ytdMarg>0?ytdMarg*t:0)-ytdTax;
+        ytdTax+=tax;
+        const net=marg-tax;
         cum+=net;
         return{...r,ricBud,gap,totEnt,totUsc,marg,tax,net,cum};
       });
@@ -630,9 +1614,11 @@
       ]},options:{responsive:true,maintainAspectRatio:false,plugins:tipE,scales:axE}});
       $('tBud').innerHTML=`<thead><tr><th>Mese</th><th class="tr">Stag. %</th><th class="tr">Bud. Ric.</th><th class="tr">Già Contr.</th><th class="tr">Gap Vendite</th><th class="tr">Comp. Contr.</th><th class="tr">Progetti E.</th><th class="tr">Costi Ric.</th><th class="tr">Progetti U.</th><th class="tr">Marg. Op.</th><th class="tr">Tasse</th><th class="tr">Flusso Netto</th><th class="tr">Cumulata</th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>${r.meseNome}</strong></td><td class="tr num">${fP(r.quotaPct,2)}</td><td class="tr num">${fE(r.ricBud)}</td><td class="tr num">${fE(r.giaContrattualizzatiDal)}</td><td class="tr num t-mut">${fE(r.gap)}</td><td class="tr num t-ok">${fE(r.compContrattualizzata)}</td><td class="tr num">${fE(r.altreEntrateProgetti)}</td><td class="tr num">${fE(r.costiRicorrenti)}</td><td class="tr num">${fE(r.speseProgetti)}</td><td class="tr num ${r.marg>=0?'t-ok':'t-err'}"><strong>${fE(r.marg)}</strong></td><td class="tr num t-mut">${fE(r.tax)}</td><td class="tr num ${r.net>=0?'t-ok':'t-err'}"><strong>${fE(r.net)}</strong></td><td class="tr num"><strong>${fE(r.cum)}</strong></td></tr>`).join('')}<tr class="tot"><td>Totale ${M.targetYear}</td><td class="tr num">100,00%</td><td class="tr num">${fE(sk('ricBud'))}</td><td class="tr num">${fE(sk('giaContrattualizzatiDal'))}</td><td class="tr num">${fE(sk('gap'))}</td><td class="tr num">${fE(sk('compContrattualizzata'))}</td><td class="tr num">${fE(sk('altreEntrateProgetti'))}</td><td class="tr num">${fE(sk('costiRicorrenti'))}</td><td class="tr num">${fE(sk('speseProgetti'))}</td><td class="tr num">${fE(sk('marg'))}</td><td class="tr num">${fE(totTax)}</td><td class="tr num">${fE(totNet)}</td><td class="tr num">${fE(endC)}</td></tr></tbody>`;
     }
-    const saveBud=()=>gas('saveConfigParams',[{cassaIniziale:+$('iSC').value||0,crescitaBudgetPct:(+$('sG').value||0)/100,aliquotaFiscalePct:(+$('sT').value||0)/100,sogliaCassaMinima:+$('iMC').value||0,targetYear:+$('budYr').value||2027}],'Salvataggio parametri...').then(d=>{apply(d);toast('Parametri e Budget salvati!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
+    const saveBud=()=>gas('saveConfigParams',[{cassaIniziale:+$('iSC').value||0,crescitaBudgetPct:(+$('sG').value||0)/100,aliquotaFiscalePct:(+$('sT').value||0)/100,sogliaCassaMinima:+$('iMC').value||0,targetYear:+$('budYr').value||2027,omitCsv:true}],'Salvataggio parametri...').then(d=>{apply(d);toast('Parametri e Budget salvati!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
 
-    /* CRUD MOVIMENTI */
+    /* ============================================================================
+     * CRUD MOVIMENTI / RICORRENTI / PROGETTI / CSV / SETTINGS (omitCsv per velocità)
+     * ============================================================================ */
     function openMov(m=null){
       $('mMovT').textContent=m?`Modifica Movimento #${m.id}`:'Nuovo Movimento di Cassa';
       $('mId').value=m?.id||'';$('mRic').value=m?.ricorrenteRef||'';
@@ -648,15 +1634,13 @@
     function saveMov(){
       const imp=parseFloat($('mImp').value);
       if(!$('mData').value||isNaN(imp)||imp<=0)return toast('Inserisci data valida e importo > 0.','err');
-      gas('saveCashMovement',[{id:$('mId').value||null,ricorrenteRef:$('mRic').value||'',data:$('mData').value,tipo:$('mTipo').value,categoria:$('mCat').value||'Altro',importo:imp,descrizione:$('mDesc').value,controparte:$('mCont').value,idProgetto:$('mProjS').value,metodoPagamento:$('mMet').value,statoPagamento:$('mSt').value,note:$('mNote').value,targetYear:S.meta.targetYear}],'Salvataggio movimento...').then(d=>{closeM('mMov');apply(d);toast('Movimento salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
+      gas('saveCashMovement',[{id:$('mId').value||null,ricorrenteRef:$('mRic').value||'',data:$('mData').value,tipo:$('mTipo').value,categoria:$('mCat').value||'Altro',importo:imp,descrizione:$('mDesc').value,controparte:$('mCont').value,idProgetto:$('mProjS').value,metodoPagamento:$('mMet').value,statoPagamento:$('mSt').value,note:$('mNote').value,targetYear:S.meta.targetYear,omitCsv:true}],'Salvataggio movimento...').then(d=>{closeM('mMov');apply(d);toast('Movimento salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
     }
-    function delMov(id){if(confirm(`Eliminare il movimento #${id}?`))gas('deleteCashMovement',[id,S.meta.targetYear],'Eliminazione...').then(d=>{apply(d);toast('Movimento eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function delMov(id){if(confirm(`Eliminare il movimento #${id}?`))gas('deleteCashMovement',[id,S.meta.targetYear,true],'Eliminazione...').then(d=>{apply(d);toast('Movimento eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
 
-    /* CRUD RICORRENTI */
     function prevRec(){
       const imp=parseFloat($('rImp').value)||0, f=$('rFreq').value, st=+$('rMese').value||1, att=$('rAtt').value==='true';
       if(!att||imp<=0)return $('rPrev').textContent='€ 0,00 / anno';
-      // Fix matematico: calcolo esatto delle scadenze nell'anno in base a frequenza e mese di inizio
       const step={Mensile:1,Bimestrale:2,Trimestrale:3,Semestrale:6}[f];
       const hits=step?Math.floor((12-st)/step)+1:1, ann=imp*hits;
       $('rPrev').textContent=`${fE2(ann)}/anno (${hits} scad. • ${fE2(ann/12)}/mese)`;
@@ -673,12 +1657,11 @@
     function saveRec(){
       const v=$('rVoce').value.trim(), imp=parseFloat($('rImp').value);
       if(!v||isNaN(imp)||imp<=0)return toast('Inserisci voce e importo valido.','err');
-      gas('saveRecurringCost',[{id:$('rId').value||null,voce:v,categoria:$('rCat').value||'Altro',fornitore:$('rForn').value,importo:imp,frequenza:$('rFreq').value,meseInizio:+$('rMese').value||1,giornoAddebito:+$('rGg').value||1,attivo:$('rAtt').value==='true',note:$('rNote').value,targetYear:S.meta.targetYear}],'Salvataggio costo ricorrente...').then(d=>{closeM('mRec');apply(d);toast('Costo ricorrente salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
+      gas('saveRecurringCost',[{id:$('rId').value||null,voce:v,categoria:$('rCat').value||'Altro',fornitore:$('rForn').value,importo:imp,frequenza:$('rFreq').value,meseInizio:+$('rMese').value||1,giornoAddebito:+$('rGg').value||1,attivo:$('rAtt').value==='true',note:$('rNote').value,targetYear:S.meta.targetYear,omitCsv:true}],'Salvataggio costo ricorrente...').then(d=>{closeM('mRec');apply(d);toast('Costo ricorrente salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
     }
-    function togRec(id){const c=S.recurring.find(x=>+x.id===+id);if(c)gas('saveRecurringCost',[{...c,attivo:!c.attivo,targetYear:S.meta.targetYear}],'Aggiornamento...').then(d=>{apply(d);toast(`Voce "${c.voce}" ${!c.attivo?'attivata':'sospesa'}.`,'ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
-    function delRec(id){if(confirm(`Eliminare il costo ricorrente #${id}?`))gas('deleteRecurringCost',[id,S.meta.targetYear],'Eliminazione...').then(d=>{apply(d);toast('Costo eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function togRec(id){const c=S.recurring.find(x=>+x.id===+id);if(c)gas('saveRecurringCost',[{...c,attivo:!c.attivo,targetYear:S.meta.targetYear,omitCsv:true}],'Aggiornamento...').then(d=>{apply(d);toast(`Voce "${c.voce}" ${!c.attivo?'attivata':'sospesa'}.`,'ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function delRec(id){if(confirm(`Eliminare il costo ricorrente #${id}?`))gas('deleteRecurringCost',[id,S.meta.targetYear,true],'Eliminazione...').then(d=>{apply(d);toast('Costo eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
 
-    /* CRUD PROGETTI */
     function prevProj(){const d=(parseFloat($('pBE').value)||0)-(parseFloat($('pBS').value)||0);$('pPrev').textContent=(d>=0?'+':'')+fE2(d);$('pPrev').style.color=d>=0?'var(--ok)':'var(--err)'}
     function openProj(p=null){
       $('mProjT').textContent=p?`Modifica Progetto #${p.id}`:'Nuovo Progetto';
@@ -691,11 +1674,10 @@
     function editProj(id){const p=S.projects.find(x=>String(x.id)===String(id));if(p)openProj(p)}
     function saveProj(){
       const n=$('pNome').value.trim();if(!n)return toast('Inserisci il nome del progetto.','err');
-      gas('saveProject',[{id:$('pId').value||'',nome:n,responsabile:$('pResp').value,stato:$('pSt').value,dataInizio:$('pIn').value,dataFine:$('pFi').value,meseImputazione:+$('pMI').value||1,budgetEntrate:parseFloat($('pBE').value)||0,budgetSpese:parseFloat($('pBS').value)||0,note:$('pNote').value,targetYear:S.meta.targetYear}],'Salvataggio progetto...').then(d=>{closeM('mProj');apply(d);toast('Progetto salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
+      gas('saveProject',[{id:$('pId').value||'',nome:n,responsabile:$('pResp').value,stato:$('pSt').value,dataInizio:$('pIn').value,dataFine:$('pFi').value,meseImputazione:+$('pMI').value||1,budgetEntrate:parseFloat($('pBE').value)||0,budgetSpese:parseFloat($('pBS').value)||0,note:$('pNote').value,targetYear:S.meta.targetYear,omitCsv:true}],'Salvataggio progetto...').then(d=>{closeM('mProj');apply(d);toast('Progetto salvato!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'));
     }
-    function delProj(id){if(confirm(`Eliminare il progetto #${id}? I movimenti cassa restano salvati.`))gas('deleteProject',[id,S.meta.targetYear],'Eliminazione...').then(d=>{apply(d);toast('Progetto eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function delProj(id){if(confirm(`Eliminare il progetto #${id}? I movimenti cassa restano salvati.`))gas('deleteProject',[id,S.meta.targetYear,true],'Eliminazione...').then(d=>{apply(d);toast('Progetto eliminato.','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
 
-    /* CSV, GEN RICORRENTI, SETTINGS */
     function openCsv(){CSVTXT='';$('csvIn').value='';$('csvPv').style.display='none';$('btnCsv').disabled=true;openM('mCsv')}
     function onCsv(f){
       if(!f)return;const r=new FileReader();
@@ -707,9 +1689,9 @@
     }
     function uploadCsv(){if(CSVTXT)gas('importCsvRows',[CSVTXT,$('csvMode').value,S.meta.targetYear],'Importazione CSV...').then(r=>{closeM('mCsv');apply(r.data);toast(`Importate ${r.importedCount.toLocaleString('it-IT')} righe (${r.skippedCount} saltate).`,'ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
     function openGenRec(){const y=new Date().getFullYear();$('gA').value=y>=2026?y:2027;$('gM').value=String(new Date().getMonth()+1);openM('mGen')}
-    function runGenRec(){const a=+$('gA').value||2027,m=+$('gM').value||1;gas('generaMovimentiDaRicorrenti',[a,m,$('gSt').value,S.meta.targetYear],'Generazione scadenze...').then(r=>{closeM('mGen');apply(r.data);toast(`Creati ${r.createdCount} movimenti per ${MESI[m-1]} ${a}!`,'ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function runGenRec(){const a=+$('gA').value||2027,m=+$('gM').value||1;gas('generaMovimentiDaRicorrenti',[a,m,$('gSt').value,S.meta.targetYear,true],'Generazione scadenze...').then(r=>{closeM('mGen');apply(r.data);toast(`Creati ${r.createdCount} movimenti per ${MESI[m-1]} ${a}!`,'ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
     function openSet(){if(!S)return;$('xSC').value=S.params.cassaIniziale;$('xMC').value=S.params.sogliaCassaMinima;$('xG').value=(S.params.crescitaBudgetPct*100).toFixed(1);$('xT').value=(S.params.aliquotaFiscalePct*100).toFixed(1);openM('mSet')}
-    function saveSet(){gas('saveConfigParams',[{cassaIniziale:+$('xSC').value||0,sogliaCassaMinima:+$('xMC').value||0,crescitaBudgetPct:(+$('xG').value||0)/100,aliquotaFiscalePct:(+$('xT').value||0)/100,targetYear:S.meta.targetYear}],'Aggiornamento parametri...').then(d=>{closeM('mSet');apply(d);toast('Parametri salvati!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
+    function saveSet(){gas('saveConfigParams',[{cassaIniziale:+$('xSC').value||0,sogliaCassaMinima:+$('xMC').value||0,crescitaBudgetPct:(+$('xG').value||0)/100,aliquotaFiscalePct:(+$('xT').value||0)/100,targetYear:S.meta.targetYear,omitCsv:true}],'Aggiornamento parametri...').then(d=>{closeM('mSet');apply(d);toast('Parametri salvati!','ok')}).catch(e=>toast('Errore: '+(e.message||e),'err'))}
   </script>
 </body>
 </html>
